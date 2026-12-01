@@ -1,159 +1,78 @@
 ---
 name: implement
-description: Specflow stage 4. Carries out an approved plan with up to 8 parallel worker subagents in separate git worktrees, one commit per task, until the frozen failing tests pass. Also applies fixes sent back by verify, review or CI. Use after write-tests in a Specflow run.
+description: Specflow stage 4. Execute an approved plan wave by wave (direct for 1-task waves, parallel worktrees for multi-task waves, 1 commit per task) until frozen failing tests pass, or apply fixes from verify/review/CI. Use after write-tests.
 license: MIT
 ---
 
 # implement
 
-Carries out the plan's tasks until the failing tests pass, without making any
-design decisions. The orchestrator schedules workers and reads their receipts.
-It never reads implementation code or diffs.
+Execute the approved plan until all frozen tests pass without making design decisions. The orchestrator schedules workers and reads receipts—never source code or diffs.
 
-Read `references/conventions.md` first.
+Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
+**Redo** or **Rebase** mode: read `references/recovery-modes.md` just-in-time.
 
-## Modes
+## Modes & inputs
 
-- **Build:** run the plan's tasks wave by wave.
-- **Fix:** apply a list of failures or findings sent back by `verify`,
-  `review` or CI. Fix only what was reported.
-- **Redo:** after an approved plan revision, revert and rebuild the tasks the
-  plan marks `REDO`.
-- **Rebase:** `open-pr` hit conflicts rebasing onto the default branch.
-  Resolve them (see "Rebase mode").
-
-## Inputs
-
-- `plan.md` (approved), `tests.md` with the frozen test files, `spec.md` for
-  reference.
-- Fix mode: the failing items or findings (IDs and the files they point to).
+- **Build:** execute `plan.md` waves using `tests.md` (frozen files) and `spec.md`.
+- **Fix:** apply specific failing checks/findings (`ID` + file/log paths) from `verify`, `review`, or CI. Fix ONLY what was reported.
+- **Redo / Rebase:** see `references/recovery-modes.md`.
 
 ## Preflight
 
-1. Confirm you are on the run branch, never the default branch.
-2. Remove leftover worktrees from an interrupted run (see "Worktrees") and
-   discard their unfinished work. Those tasks start over.
-3. Tasks already marked `DONE` in `implementation.md` stay done.
+1. Confirm on the run branch (never the default branch).
+2. Clean leftover worktrees from any interrupted run: `bash <skill-dir>/scripts/worktree.sh cleanup <NNNN>`.
+3. Tasks already `DONE` in `implementation.md` stay done.
 
 ## Build mode
 
-For each wave in the plan, in order:
+For each wave in `plan.md`:
 
-1. **Dispatch workers.** One worker subagent per task, up to 8 at once, all in
-   one message. Queue the rest and start each as a slot frees.
-2. **Each worker:**
-   - Works only in its own worktree, created from the run branch's current
-     HEAD.
-   - Gets: its task from the plan, the Interfaces section, the Context
-     section's conventions, the relevant ACs, and the commands.
-   - Edits only the files its task owns. Needing another file is
-     `BLOCKED needs-file:<path>`.
-   - Never edits a frozen test file listed in `tests.md`. Needing to is
-     `BLOCKED needs-test-change`.
-   - Makes the change, then compiles or type-checks and runs the tests related
-     to its task. Its ACs' tests must pass only if every task serving that AC
-     is now complete; otherwise it must compile and not break existing tests.
-   - Debugs as long as needed, with no attempt limit, but never repeats an
-     attempt: each one must try something different. It keeps a short attempt
-     log in `.git/specflow/notes/NNNN/<task>.md`.
-   - If the plan itself is wrong (an interface doesn't fit, a dependency the
-     plan missed), stops with `BLOCKED plan-mismatch: <why>` rather than
-     improvising.
-   - Commits once, with the plan's commit message, and returns exactly one
-     line: `T4 DONE 9e1b7f2` or `T6 BLOCKED <reason>: <detail>`.
-3. **Merge the wave.** Cherry-pick the `DONE` commits onto the run branch in
-   task-ID order. On a conflict, abort that cherry-pick, record
-   `T<n> CONFLICT`, and redo that task from the new HEAD.
-4. **Quick check.** One subagent builds or type-checks the merged branch and
-   returns `build PASS` or `build FAIL <n> errors`. A failure becomes a fix
-   task (see Fix mode) before the next wave starts.
-5. **Clean up** the wave's worktrees and update `implementation.md`.
+1. **Choose workspace strategy:**
+   - **1-task wave:** run the single worker **directly on the run branch** (no worktree overhead, warm build/dep cache, no cherry-pick).
+   - **Multi-task wave (2–8 tasks):** orchestrator pre-creates all worktrees sequentially BEFORE dispatching workers (avoids `.git/index.lock` races):
+     `bash <skill-dir>/scripts/worktree.sh create <NNNN> <task-id>` (add `--no-link-deps` if the task modifies dependencies; for Rust, pass shared `CARGO_TARGET_DIR` to avoid cold rebuilds).
+2. **Dispatch workers** (up to 8 in one message; queue overflow). Give each worker ONLY: its task block from `plan.md`, `Interfaces`, `Context` (conventions/reuse/landmines), served ACs, commands, frozen test file list, and its working directory.
+3. **Worker contract:**
+   - Edit ONLY files its task owns; needing another file → `BLOCKED needs-file:<path>`.
+   - NEVER edit frozen test files in `tests.md`; needing to → `BLOCKED needs-test-change`.
+   - Implement, then compile/type-check and run related tests (AC tests must pass once all tasks serving that AC are complete; otherwise must compile and keep existing tests green).
+   - **Anti-thrashing:** log hypotheses in `<git-common-dir>/specflow/notes/NNNN/<task>.md`; never repeat a failed attempt. If **3 distinct hypotheses** fail without progress, stop with `BLOCKED plan-mismatch: <why>`, `spec-gap`, or `stuck: <why>` rather than looping.
+   - If the plan doesn't fit (wrong signature, missing dep), stop immediately with `BLOCKED plan-mismatch: <why>`—never improvise.
+   - Commit once with the plan's commit message and return ONLY: `<ID> DONE <sha>` or `<ID> BLOCKED <reason>: <detail>`.
+4. **Integrate wave:**
+   - **1-task wave:** already committed on run branch; skip quick-check if worker verified build + tests cleanly.
+   - **Multi-task wave:** cherry-pick `DONE` commits onto the run branch in task-ID order. On conflict: `git cherry-pick --abort`, record `<ID> CONFLICT`, and rerun that task from new HEAD. Run `bash <skill-dir>/scripts/worktree.sh cleanup <NNNN>`. Run 1 quick build/type-check subagent (`build PASS` / `build FAIL <n> errors`); any failure becomes a Fix task before the next wave.
+5. Update `implementation.md` (read `templates/implementation.md` on first write).
 
-After the last wave, one subagent runs the full test suite. Any failing new
-test is traced through the plan's Coverage table to its tasks and fixed with
-fix tasks. Repeat until every test passes.
+After the final wave: if not already run on the final commit, run the full test suite via 1 subagent. Trace any failing new test through `plan.md → Coverage` to fix tasks and repeat until all tests pass.
 
 ## Fix mode
 
-1. Group the reported items by the files they touch, so no two fix tasks share
-   a file. Give each fix task the next free ID: `F1`, `F2`, … (IDs never repeat
-   within a run).
-2. Dispatch fix workers exactly like build workers, up to 8 at once. Each gets
-   only its items, the files involved, and the conventions.
-3. Commit type matches the change, ending with the fix ID:
-   `fix(cart): handle empty list [F3]`, `refactor(cart): extract total [F4]`.
-4. Merge, quick check, and run the full suite as in build mode.
+1. Group reported items by file so no two fix tasks share a file; assign next monotonic IDs `F1`, `F2`, … (never reused in a run).
+2. Dispatch workers using the same 1-task-direct / multi-task-worktree strategy. Pass ONLY the assigned items, target file paths, relevant log/finding excerpt, and repo conventions.
+3. Commit with matching Conventional Commit type ending `[Fn]` (e.g. `fix(cart): handle empty list [F3]`).
+4. Integrate and verify tests pass. If a fix needs a plan or frozen-test change, return `BLOCKED`.
 
-Fix only what was reported. If a finding can't be fixed without a plan or test
-change, it is `BLOCKED` like any task.
+## Blocked handling
 
-## Redo mode
+Let remaining in-flight workers finish, merge `DONE` tasks, clean up worktrees, then hand back:
 
-For each task marked `REDO` in the revised plan, in reverse task order,
-`git revert` its commit (`revert: <original summary> [Tn]`), then rebuild the
-task from the revised plan through build mode. Never rewrite history.
-
-## Rebase mode
-
-One worker, since a rebase can't be split:
-
-1. Rebase the run branch onto the latest default branch.
-2. Resolve each conflict so the default branch's changes and the run's planned
-   behavior both survive. Never drop either side to make a conflict go away.
-3. A conflict inside a frozen test file needs the user's
-   approval, like any test change.
-4. If the default branch changed something the plan relies on so much that the
-   plan no longer fits, abort the rebase and return `BLOCKED plan-mismatch`.
-5. Return `rebase DONE <new HEAD>`. `verify` and a Final review round follow.
-
-## Blocked tasks
-
-When any worker returns `BLOCKED`, let the rest of the wave finish, merge what
-is `DONE`, then:
-
-| Reason | What happens |
+| Reason | Route |
 |---|---|
-| `plan-mismatch` | Hand back to `plan` (revision mode). The user approves the revision. |
-| `spec-gap` | Hand back to `spec`. |
-| `needs-test-change` | Ask the user (see write-tests). Continue only on approval. |
-| `needs-file:<path>` | Hand back to `plan` to reassign file ownership. |
-| `missing-tool:<name>` | Wait for the user to install it. |
+| `plan-mismatch` / `needs-file:<path>` | `plan` (revision mode) → user re-approves → `implement` Redo |
+| `spec-gap` | `spec` |
+| `needs-test-change` | Wait for user approval (`write-tests` policy), then continue |
+| `missing-tool:<name>` | Wait for user to install tool |
+| `stuck` | Wait for user decision with worker hypothesis notes |
 
-## Worktrees
+## Worker code rules
 
-- Location: a sibling folder outside the repo,
-  `../<repo>.specflow-wt/NNNN/<task>`, on a branch named
-  `specflow-wt/NNNN/<task>`. Fall back to the system temp folder if the
-  sibling folder can't be created.
-- Remove with `git worktree remove --force <path>` and delete the temporary
-  branch after its commit is merged or discarded. Run `git worktree prune`
-  afterwards.
+- Zero scope creep: no unplanned refactors or drive-by fixes (log out-of-scope ideas in notes for `implementation.md → Follow-ups`).
+- Zero dependencies beyond `plan.md → Risks`. Small mechanical adjustments inside owned files (private helper, import) are fine—note in receipt/notes.
+- Follow `plan.md → Context` conventions. Comments explain *why*, never *what*. No debug prints, commented-out code, or stray `TODO`/`FIXME`.
 
-## Code rules (every worker)
+## Done & pipeline receipt
 
-- No scope creep: no unplanned refactors, features or "while I'm here"
-  fixes. Note ideas as follow-ups in the notes file; the orchestrator copies
-  them to `implementation.md`.
-- No new dependencies beyond the plan.
-- Small mechanical deviations inside owned files (an import, a private helper
-  name) are fine and must be listed in the receipt detail or notes.
-- Follow the conventions the plan recorded.
-- Comments explain why, not what. No debug prints, commented-out code or
-  stray TODOs.
-- Update docs only where the plan says, or where user-visible behavior
-  changed.
+**Done:** all tasks/fixes `DONE` and merged, full test suite green, `implementation.md` committed (`chore(record): implementation log [NNNN]`).
 
-## Output
-
-`.record/NNNN-<slug>/implementation.md` from `templates/implementation.md`:
-every task and fix, its status, commit, and deviations, plus follow-ups.
-
-## Done when
-
-Every task and fix is `DONE` and merged, every new test passes, no existing
-test fails, and the log is complete and committed with
-`chore(record): implementation log [NNNN]`.
-
-## Pipeline receipt
-
-`implement DONE <n> commits` or `implement BLOCKED <task> <reason>`.
+`implement DONE <n> commits` · `implement BLOCKED <task> <reason>`

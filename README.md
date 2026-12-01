@@ -19,14 +19,14 @@ spec ─▶ you approve ─▶ plan ─▶ you approve ─▶ write-tests ─▶
 
 | # | Skill | What it does |
 |---|---|---|
-| 1 | `spec` | Turns an idea into a spec with Given/When/Then acceptance criteria. You approve it. |
-| 2 | `plan` | Explores the codebase with up to 8 agents, asks you at every design fork with the trade-offs, and breaks the work into tasks grouped into parallel waves. You approve it. |
-| 3 | `write-tests` | Writes a small, intentional set of failing tests straight from the acceptance criteria, and commits them before any code exists. |
-| 4 | `implement` | Up to 8 workers build tasks in parallel, each in its own git worktree, one commit per task. |
-| 5 | `verify` | Runs every check in parallel: tests, lint (warnings fail), format, type-check, build, audit and the pipeline's own rules. Never changes anything. |
-| 6 | `review` | 8 reviewer personas with fresh context, then a verifier that removes duplicates and tries to disprove every finding. Every finding gets fixed. |
-| 7 | `open-pr` | Rebases, pushes, opens a ready-for-review PR, and fixes CI failures. Never merges. |
-| 8 | `run-pipeline` | Runs 1–7 in order, stops only where you decide, routes failures back, and resumes where it left off. |
+| 1 | `spec` | Turns an idea into a spec with Given/When/Then acceptance criteria and Run Scale (`S`/`M`/`L`). You approve it. |
+| 2 | `plan` | Explores the codebase (scale-aware, 1–8 agents), verifies tools upfront, asks at every real design fork with trade-offs, and breaks work into tasks and parallel waves. You approve it. |
+| 3 | `write-tests` | Writes a small, intentional set of failing tests straight from the acceptance criteria into dedicated test files, and commits them frozen before any code exists. |
+| 4 | `implement` | Runs tasks wave by wave (directly on branch for 1-task waves; parallel worktrees with shared dep caches for multi-task waves), one commit per task. |
+| 5 | `verify` | Runs every check in parallel via a single deterministic runner (`run-checks.sh`): tests (with flaky retry), lint (warnings fail), format, type-check, build, audit, and pipeline rule checks. Never modifies code. |
+| 6 | `review` | Smart-routed fresh-context review across up to 8 personas on a pre-computed diff, plus an adversarial verifier that removes duplicates and tries to disprove every finding. |
+| 7 | `open-pr` | Rebases, pushes, opens or updates a ready-for-review PR, and watches CI without invalidating green CI commits. Never merges. |
+| 8 | `run-pipeline` | Orchestrates 1–7 in order with thin context hygiene, routes failures back with loop safeguards, and resumes cleanly. |
 
 ## Principles
 
@@ -35,16 +35,17 @@ spec ─▶ you approve ─▶ plan ─▶ you approve ─▶ write-tests ─▶
   change, a reviewer questioning a decision you made, or a loop that won't
   settle.
 - **Tests come from what you asked for,** not from the plan, so a wrong plan
-  can't produce tests that agree with it. Tests are frozen once committed;
-  changing one needs your approval.
+  can't produce tests that agree with it. Tests live in dedicated files and are
+  frozen once committed; changing one needs your approval.
 - **Few, intentional tests.** One per acceptance criterion by default, each
   naming the bug it catches, within a hard budget.
-- **Checking and judging are separate.** `verify` is pass/fail only; `review`
-  is judgment only.
-- **As parallel as possible, as lean as possible.** Up to 8 subagents at once
-  in every stage. They report back in one-line receipts
-  (`T3 DONE 4f2a9c1`, `lint FAIL 3 warnings`, `attacker CLEAR`), and full
-  detail goes to files.
+- **Checking and judging are separate.** `verify` is deterministic pass/fail
+  only; `review` is judgment only.
+- **Scale-aware and token-lean.** Every change runs all seven stages, while
+  Run Scale (`S`/`M`/`L`), bundled deterministic scripts, load-once
+  conventions, pre-computed diffs, and targeted Fix rounds keep subagent
+  overhead minimal. Subagents report back in one-line receipts
+  (`T3 DONE 4f2a9c1`, `lint FAIL 3 warnings`, `attacker CLEAR`).
 - **Everything is on the record.** Each run's spec, plan, tests, checks and
   review history is committed in `.record/`.
 
@@ -123,13 +124,13 @@ you wrote yourself.
 | Test Skeptic | What wrong code would still pass these tests? |
 | Consumer | What is it like to call or use this? |
 
-A PR opens only after a full review where all eight come back clear.
+A PR opens only after every applicable persona and the verifier come back clear.
 
 ## Repo layout
 
 ```
 .claude-plugin/        plugin and marketplace manifests
-skills/<name>/         SKILL.md, templates/, references/
+skills/<name>/         SKILL.md, templates/, references/, scripts/
 shared/conventions.md  rules every skill shares (source of truth)
 scripts/               sync-shared.sh, check.sh, install.sh
 ```

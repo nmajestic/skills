@@ -1,37 +1,23 @@
 # <type>(<scope>): <summary>
 
-<Closes #N, or a link to the issue, or nothing.>
+<Closes #N, issue URL, or omit if none.>
 
 ## Summary
-
-<The problem and what changed, in a few sentences, from the spec.>
+<Problem and what changed in 2–4 factual sentences from spec.md.>
 
 ## Acceptance criteria
-
 | AC | Behavior | Test | Result |
 |---|---|---|---|
-| AC-1 | <Given/When/Then, shortened> | `<test name>` | pass |
+| AC-1 | <shortened Given/When/Then> | `<test>` | pass |
 
 ## Checks
-
-All automated checks passed on <commit>: tests, lint (warnings as errors),
-format, type-check, build, dependency audit, and Specflow's rule checks.
-<Note any check marked N/A in the plan, with its reason.>
+All automated checks passed on `<sha>`: tests, lint (warnings as errors), format, type-check, build, audit, and Specflow rule checks. <Note any plan N/A checks + reason.>
 
 ## Review
-
-<n> review round(s) by 8 reviewers. Fixed before this PR: <x> blocking,
-<y> should-fix, <z> nits. <Any ATTENTION decisions, one line each.>
+<n> round(s) across applicable personas. Fixed before PR: <x> blocking, <y> should-fix, <z> nits. <Any ATTENTION decisions, 1 line each.>
 
 ## Follow-ups
-
-- <Out-of-scope ideas from the implementation log, or "None".>
+- <Out-of-scope ideas from implementation.md, or "None".>
 
 ## Record
-
-Spec, plan, tests, checks and review history: `.record/NNNN-<slug>/`
-
----
-
-- **PR:** <url, filled in after opening>
-- **CI rounds:** <n>
+`.record/NNNN-<slug>/`

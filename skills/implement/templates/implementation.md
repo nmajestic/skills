@@ -4,24 +4,20 @@
 - **Plan revision:** <n>
 
 ## Tasks
-
 | ID | Wave | Status | Commit | Deviations |
 |---|---|---|---|---|
-| T1 | 1 | DONE | <hash> | — |
+| T1 | 1 | DONE | `<sha>` | — |
 
 ## Fixes
-
-| ID | Source | Status | Commit | What was fixed |
+| ID | Source | Status | Commit | Summary |
 |---|---|---|---|---|
-| F1 | verify round 1: lint | DONE | <hash> | <…> |
+| F1 | verify r1: lint | DONE | `<sha>` | <what was fixed> |
 
-Sources: `verify round N: <check>`, `review R<n>-F<m>`, `ci round N: <job>`.
+Sources: `verify rN: <check>`, `review R<n>-F<m>`, `ci rN: <job>`.
 
 ## Reverted (plan revisions)
-
 | Task | Reverted by | Rebuilt as |
 |---|---|---|
 
 ## Follow-ups
-
-- <Ideas noticed but out of scope. These go into the PR.>
+- <Out-of-scope ideas for PR, or "None".>

@@ -1,111 +1,73 @@
 ---
 name: run-pipeline
-description: Runs the whole Specflow pipeline on an idea - spec, plan, write-tests, implement, verify, review, open-pr - stopping only where the user must decide, routing every failure back to the right stage, and resuming where it left off. Use when the user asks Specflow to build, fix or change something end to end, or to resume, check or cancel a run.
+description: Orchestrate all 7 Specflow stages end-to-end (spec, plan, write-tests, implement, verify, review, open-pr), stopping only for user decisions, routing failures automatically, and resuming cleanly. Use to build, fix, or change anything end-to-end, or to resume/status/cancel a run.
 license: MIT
 ---
 
 # run-pipeline
 
-Runs all seven Specflow stages in order on one change, stops wherever the user
-has to decide, and sends every failure back to the stage that can fix it.
-Every stage runs in pipeline mode and hands its receipt back here.
+Thin orchestrator across all 7 Specflow stages. Every stage runs in pipeline mode and returns a one-line receipt.
 
-Read `references/conventions.md` first. Load each stage skill by name when it
-is its turn (Claude Code plugin: `specflow:<stage>`; standalone or OpenCode:
-`<stage>`).
+Read `references/conventions.md` **once** at pipeline start; instruct stages not to re-read it.
+Load each stage skill by name only when it is its turn (plugin: `specflow:<stage>`; standalone/OpenCode: `<stage>`).
+For `resume`, `cancel`, or split specs: read `references/lifecycle.md` just-in-time.
 
 ## Commands
 
-- **Start:** `run-pipeline <idea or issue link>`
-- **Resume:** `run-pipeline resume`, or `run-pipeline` with no idea while a run
-  is active
-- **Status:** `run-pipeline status` — show `status.md` in a few lines
-- **Cancel:** `run-pipeline cancel`
+- `run-pipeline <idea or issue URL>` — start a new run
+- `run-pipeline resume` (or no args when active) — resume active run (`references/lifecycle.md`)
+- `run-pipeline status` — print compact summary of `status.md`
+- `run-pipeline cancel` — clean up worktrees and cancel run (`references/lifecycle.md`)
 
 ## Start
 
-1. **Preflight.** Stop with a clear reason if any fails:
-   - Inside a git repo with a remote, on the default branch, clean tree,
-     pulled to the latest commit.
-   - No active run: if `.git/specflow/active` exists, offer to resume or cancel
-     that run instead. One run at a time.
-   - `gh` installed and signed in (needed later by `open-pr`); otherwise
-     `BLOCKED missing-tool:gh` now rather than at the end.
-2. **Run `spec`.** It allocates the run folder and creates the branch on
-   approval.
-3. **Mark active:** write the run folder name and branch to
-   `.git/specflow/active`, and create `status.md` from `templates/status.md`.
-4. **Continue through the flow.**
+1. **Preflight** (stop with clear reason on failure):
+   - Git repo with a remote, clean working tree, on latest pulled default branch.
+   - No active run in `<git-common-dir>/specflow/active` (if one exists, offer `resume` or `cancel`).
+   - If remote is GitHub (and user did not ask to skip PR): `gh auth status` succeeds; else `BLOCKED missing-tool:gh` now rather than at stage 7.
+2. **Run `spec`.** Allocates `.record/NNNN-<slug>/` and creates `<type>/<slug>` on approval.
+3. **Initialize state:** write `run=NNNN-<slug>`, `branch=<type>/<slug>`, `scale=<S|M|L>` to `<git-common-dir>/specflow/active`; read `templates/status.md` just-in-time and create `status.md`.
+4. **Drive the flow:** `spec → plan → write-tests → implement → verify → review → open-pr`.
 
-## Flow
+## Routing table
 
-```
-spec → (you approve) → plan → (you approve) → write-tests → implement
-     → verify → review → open-pr → CI → done
-```
+Update `status.md` after every stage (piggyback on the stage's record commit when convenient; otherwise commit `chore(record): status [NNNN]`).
 
-After every stage, record its receipt in `status.md`, commit the record
-(`chore(record): status [NNNN]`) and move on according to the routing table.
-
-## Routing
-
-| Receipt | Next |
+| Receipt | Next action |
 |---|---|
-| `plan BLOCKED spec-gap` | `spec` (revise), then `plan` again; you re-approve both |
-| `implement BLOCKED plan-mismatch` / `needs-file` | `plan` revision mode, you re-approve, then `implement` redo mode |
-| `implement BLOCKED spec-gap` | `spec`, then `plan`, then continue |
-| `implement BLOCKED needs-test-change` | Wait for your decision, then `implement` |
-| any `BLOCKED missing-tool:<name>` | Wait for you to install it, then retry the same stage |
-| `verify FAIL` | `implement` fix mode with the failing checks → `verify` |
-| `review FINDINGS` | `implement` fix mode with every finding → `verify` → next `review` round |
-| `review WAITING attention` | Wait for your decisions, then route any resulting fixes as findings |
-| `review WAITING safeguard` | Wait for you (3 rounds in a row had findings) |
-| `open-pr FAIL rebased` | `verify` → `review` Final round → `open-pr` |
-| `open-pr BLOCKED merge-conflict` | `implement` rebase mode → `verify` → `review` Final round → `open-pr` |
-| `open-pr FAIL ci round <n>` | `implement` fix mode with the CI failures → `verify` → `review` Fix round, then Final round → `open-pr` |
-| CI fails 3 rounds in a row | Wait for you |
-| `open-pr DONE` | Finish |
+| `spec DONE` | `plan` |
+| `plan DONE` | `write-tests` |
+| `plan BLOCKED spec-gap` | `spec` (revise) → `plan` (user re-approves both) |
+| `write-tests DONE` | `implement` (Build) |
+| `implement DONE` | `verify` |
+| `implement BLOCKED plan-mismatch` / `needs-file` | `plan` (revision) → user re-approves → `implement` (Redo) |
+| `implement BLOCKED spec-gap` | `spec` → `plan` → continue |
+| `implement BLOCKED needs-test-change` | Wait for user decision → `implement` |
+| `implement BLOCKED stuck` | Wait for user decision with worker hypothesis notes |
+| any `BLOCKED missing-tool:<name>` | Wait for user install → retry same stage |
+| `verify PASS` | `review` (Round 1 Full, or Fix/Final if returning from fixes/rebase) |
+| `verify FAIL` (round < 3 in a row) | `implement` (Fix) → `verify` |
+| `verify FAIL` 3 rounds in a row | Wait for user (`WAITING safeguard: verify loop`) |
+| `review PASS` | `open-pr` |
+| `review FINDINGS` (`[nits-only]`) | `implement` (Fix) → `verify` → `review` (Nits-only verifier fast path if flagged, else Fix round) |
+| `review WAITING attention` | Wait for user decisions → route approved fixes as findings |
+| `review WAITING safeguard` | Wait for user (3 consecutive rounds with findings) |
+| `open-pr FAIL rebased` | `verify` → `review` (Final) → `open-pr` |
+| `open-pr BLOCKED merge-conflict` | `implement` (Rebase) → `verify` → `review` (Final) → `open-pr` |
+| `open-pr FAIL ci round <n>` (< 3 in a row) | `implement` (Fix) → `verify` → `review` (Fix / Final per rules) → `open-pr` |
+| CI fails 3 rounds in a row | Wait for user (`WAITING safeguard: CI loop`) |
+| `open-pr DONE <url>` | Finish |
 
-## Rules
+## Context hygiene & rules
 
-- Never skip a stage, and never move past a failed check or an unapproved
-  spec or plan.
-- `write-tests` and `review` subagents always start with fresh context so they
-  stay independent of earlier work.
-- The orchestrator reads receipts and `status.md`, not code, diffs or logs.
-- When waiting, set `status.md` to `WAITING` with the reason, show the user
-  what needs deciding, and stop until they reply in chat.
-- Update and commit `status.md` after every step, so an interrupted run can be
-  resumed exactly where it stopped.
-
-## Resume
-
-1. Read `.git/specflow/active`, switch to the run's branch, read `status.md`.
-2. Continue from the current stage. `implement` discards half-finished
-   worktree tasks and starts them over.
-3. If the run was `WAITING`, show the open question again.
-
-## Cancel
-
-1. Remove the run's worktrees and their temporary `specflow-wt/NNNN/*`
-   branches, then `git worktree prune`.
-2. Set `status.md` to `CANCELLED` and commit it on the run branch.
-3. Delete `.git/specflow/active` and switch back to the default branch.
-4. Keep the run branch and its `.record/` files.
-
-## Split ideas
-
-If the spec split the idea into parts, each part is its own run:
-
-1. Run part 1 through to an open, green PR.
-2. Set `WAITING`: "Merge part 1 (PR link), then tell me to continue."
-3. On "continue", confirm it merged (`gh pr view <n> --json state`). If not
-   merged, keep waiting.
-4. Start the next part as a new run, with `spec` seeded from the part's
-   outline.
+- **Never** skip a stage or advance past a failed gate or unapproved spec/plan.
+- `write-tests` and `review` subagents MUST run with fresh context.
+- Stay razor-thin: orchestrator reads receipts and `status.md` only—never source files, diffs, or full logs.
+- On long multi-round runs, remind the user they can start a fresh session and run `run-pipeline resume` anytime to reclaim context (all state lives on disk in `status.md` + `.record/`).
 
 ## Finish
 
-Set `status.md` to `DONE`, commit it, push it to the PR branch, delete
-`.git/specflow/active`, and give the user the PR link and a one-paragraph
-summary: what changed, how many tasks and fixes, review rounds, and CI result.
+1. Do **NOT** push an unwatched commit after CI is green (keeps PR HEAD CI green and working tree clean).
+2. Remove `<git-common-dir>/specflow/active`.
+3. If the spec was split into parts, follow `references/lifecycle.md → Split ideas`.
+4. Report the PR URL and a concise 1-paragraph summary: what changed, scale, task/fix counts, review rounds, and CI result.

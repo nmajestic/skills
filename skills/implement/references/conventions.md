@@ -1,160 +1,90 @@
 # Specflow conventions
 
-Shared rules for every Specflow skill. Each skill folder carries an identical
-copy at `references/conventions.md` so it works when installed on its own.
-The source of truth is `shared/conventions.md` in the Specflow repo.
+Source of truth: `shared/conventions.md` (synced to `skills/*/references/conventions.md` for standalone installs).
 
-## The pipeline
+**Load once:** Standalone runs read this file first. Pipeline runs read it **once** at start; stage skills skip re-reading it if already in context.
 
-| # | Skill | Produces | Waits for you? |
-|---|---|---|---|
-| 1 | `spec` | `spec.md` | Yes, approval |
-| 2 | `plan` | `plan.md` | Yes, approval and every design fork |
-| 3 | `write-tests` | test files, `tests.md` | Only for test changes |
-| 4 | `implement` | one commit per task, `implementation.md` | Only when `BLOCKED` |
-| 5 | `verify` | `verify.md` | No |
-| 6 | `review` | `review.md`, `review/` | Only for `ATTENTION` items |
-| 7 | `open-pr` | pull request, `pr.md` | No |
-| 8 | `run-pipeline` | runs 1–7 in order, `status.md` | — |
+## Stages
 
-Every change goes through all seven stages. There is no shortcut path.
+`spec` (approval) → `plan` (approval + design forks) → `write-tests` → `implement` → `verify` → `review` → `open-pr`.
+Orchestrated by `run-pipeline`. Every change runs all 7 stages; **Run Scale** controls fan-out and depth.
 
-## The run folder
+## Run scale
 
-Each run lives in `.record/NNNN-<slug>/` and is committed with the code.
+Inferred in `spec`, confirmed in `plan`:
 
-- `NNNN` is a four-digit number: one higher than the highest number found in
-  `.record/` on the default branch or on any local branch
-  (`git ls-tree --name-only <ref> .record/`). Start at `0001`.
-- `<slug>` is a short kebab-case feature name, e.g. `checkout-flow`.
+| Scale | Criteria | Exploration / Workers / Review |
+|---|---|---|
+| `S` | ≤2 code files and ≤3 ACs (or `docs`-only) | 1–2 explorers; direct branch for 1-task waves; bundled/applicable review |
+| `M` | 3–6 code files or 4–6 ACs | 3–4 explorers; worktrees for multi-task waves; parallel applicable personas |
+| `L` | 7+ code files or 7+ ACs | Up to 8 explorers, 8 workers, full 8-persona panel |
 
-```
-.record/0007-checkout-flow/
-  spec.md            # spec
-  plan.md            # plan
-  tests.md           # write-tests
-  implementation.md  # implement
-  verify.md          # verify (one section per round)
-  review.md          # review verdicts (one section per round)
-  review/round-N/    # one findings file per persona per round
-  pr.md              # open-pr
-  status.md          # run-pipeline
-```
+## Paths & skill scripts
 
-Local machine state that must never be committed (the active-run marker,
-worker notes, full logs) lives in `specflow/` inside the repo's git directory,
-written below as `.git/specflow/`. Find the real path with
-`git rev-parse --git-common-dir` (inside a worktree, `.git` is a file). Git
-never tracks it, so nothing needs to be added to `.gitignore`.
+Committed record: `.record/NNNN-<slug>/` (`spec.md`, `plan.md`, `tests.md`, `implementation.md`, `verify.md`, `review.md`, `review/round-N/`, `pr.md`, `status.md`).
+
+- `NNNN`: 4-digit monotonic number, one above the highest in `.record/` across all local and remote refs (`git for-each-ref --format='%(refname)' | xargs -I{} git ls-tree --name-only {} .record/ 2>/dev/null`). Start at `0001`.
+- `<slug>`: short kebab-case name (e.g. `checkout-flow`).
+
+Uncommitted local state: `<git-common-dir>/specflow/` (`git rev-parse --git-common-dir`, safe inside worktrees). Stores `active`, `drafts/`, `tmp/NNNN/`, `notes/NNNN/`, `logs/NNNN/`. Never committed; needs no `.gitignore` entry.
+
+Bundled scripts: referenced as `<skill-dir>/scripts/<name>.sh`, where `<skill-dir>` is the directory containing the active skill's `SKILL.md` (`${CLAUDE_SKILL_DIR}` in Claude Code, or the skill folder path in OpenCode). Always run them from the target repo's working directory.
 
 ## Modes
 
-- **Pipeline mode:** the skill was started by `run-pipeline`. It hands its
-  result back to `run-pipeline`, which decides what runs next.
-- **Standalone mode:** you started the skill directly. It does its one job,
-  reports, and stops. It never starts another stage.
-- In either mode, if a file the skill needs is missing or not approved, stop
-  and say which stage to run first.
+- **Pipeline:** invoked by `run-pipeline`; return receipt to it.
+- **Standalone:** invoked directly; perform one stage, report, stop.
+- Missing or unapproved prerequisite → stop and name the stage to run first.
 
-## Receipts and status words
+## Subagents & token discipline
 
-Subagents never return prose, logs or code. They write full detail to a file in
-the run folder and return a receipt: one line per item.
+- **Parallel cap:** max **8 concurrent** subagents (Claude Code: `Agent`/`Task`; OpenCode: `task`). Issue parallel calls in one message; queue overflow.
+- **Right-size:** never spawn N subagents when 1 suffices (scale to repo/diff size; run independent shell checks concurrently in one script/runner).
+- **Minimal prompts:** pass file paths, section names, line ranges, or pre-computed diff paths (never paste whole files), exact output path, and exact receipt format. Instruct every subagent: *"Return ONLY the receipt line(s). No prose."*
+- **Model tiering (where supported):** use a fast/lightweight model for mechanical jobs (repo scan, stubbing, CI watch); use the primary reasoning model for `plan`, `implement`, `review` personas, and verifier.
+- **Thin orchestrator:** read receipts and `status.md` only—never source code, diffs, or full logs unless routing a failure that requires it.
+- **Just-in-time loading:** read templates and secondary `references/*.md` only right before using them.
+- **Bounded debugging:** max **3 distinct diagnostic hypotheses** per failure (logged in `<git-common-dir>/specflow/notes/NNNN/<task>.md`). Never repeat a failed attempt. After 3 failed hypotheses without progress, stop and return `BLOCKED plan-mismatch`, `spec-gap`, or `stuck`.
 
-```
-<id> <STATUS>[ <detail>]
-```
+## Receipts & status words
 
-- `<detail>` is at most ten words. Leave it out when there is nothing to add.
-- Examples: `T3 DONE 4f2a9c1` · `T5 BLOCKED plan-mismatch: total() returns Option`
-  · `lint FAIL 3 warnings` · `attacker CLEAR` · `bug-hunter FINDINGS 2`
-
-Receipt statuses:
+Format: `<id> <STATUS>[ <≤10-word detail>]` (omit detail if empty).
+Examples: `T3 DONE 4f2a9c1` · `T5 BLOCKED plan-mismatch: total() returns Option` · `lint FAIL 3 warnings` · `attacker CLEAR`
 
 | Word | Meaning |
 |---|---|
-| `PASS` | A check passed |
-| `FAIL` | A check failed |
-| `DONE` | A task finished and is committed |
-| `BLOCKED` | Cannot continue without a decision from you or a plan change |
-| `CLEAR` | A reviewer found nothing |
-| `FINDINGS` | A reviewer found problems |
-| `FLAKY` | A test both passed and failed on the same code (counts as a failure) |
-| `CONFLICT` | A task's commit collided with another task's when merged |
-| `SKIPPED` | Not applicable; only allowed when `plan.md` marks it N/A with a reason |
-| `ATTENTION` | A review item that questions a decision you approved; you decide |
-| `WAITING` | A stage stopped for your decision; the detail says why |
+| `PASS` / `FAIL` | Check or gate passed / failed |
+| `DONE` | Task or stage completed and committed |
+| `BLOCKED` | Needs user decision, plan/spec revision, missing tool, or escalation |
+| `CLEAR` / `FINDINGS` | Reviewer found nothing / found issues |
+| `FLAKY` | Test both passed and failed on same code (counts as `FAIL`) |
+| `CONFLICT` | Commit collided on merge |
+| `SKIPPED` | Not applicable (allowed only with explicit reason from `plan.md` or `review` routing) |
+| `ATTENTION` | Review item questioning a user-approved decision |
+| `WAITING` | Stopped for user input; detail states why |
 
-Run and stage states in `status.md`: `PENDING`, `RUNNING`, `WAITING`, `PASS`,
-`FAIL`, `BLOCKED`, `DONE`, `CANCELLED`.
+`status.md` states: `PENDING`, `RUNNING`, `WAITING`, `PASS`, `FAIL`, `BLOCKED`, `DONE`, `CANCELLED`.
+Standard `BLOCKED` reasons: `plan-mismatch`, `spec-gap`, `needs-test-change`, `needs-file:<path>`, `missing-tool:<name>`, `merge-conflict`, `stuck`.
 
-Standard `BLOCKED` reasons: `plan-mismatch`, `spec-gap`, `needs-test-change`,
-`needs-file:<path>`, `missing-tool:<name>`, `merge-conflict`.
+## Waiting for the user
 
-## Subagents
-
-Use as many subagents as the work allows, **at most 8 running at once**.
-
-- Claude Code: the `Agent` tool (called `Task` in older versions).
-- OpenCode: the `task` tool.
-- To run subagents in parallel, issue all their calls in a single message.
-- More than 8 jobs: queue the rest and start each one as soon as a slot frees.
-- Give each subagent only what its job needs: the file paths to read, the exact
-  output file to write, and the exact receipt format to return. Tell it to
-  return nothing except the receipt.
-- The orchestrating agent reads receipts, not logs, diffs or code. It opens a
-  detail file only when a receipt is not a pass and the next step needs it.
-
-## Waiting for you
-
-When a skill needs a decision (an approval, a design fork, a test change, an
-`ATTENTION` item, a `BLOCKED` task, or a loop safeguard):
-
-1. Set `status.md` to `WAITING` with a one-line reason (pipeline mode).
-2. Show what needs deciding in chat, with options where there are options.
-3. Stop. Continue only when you reply in chat.
-
-There are no notifications; the run simply waits.
+For any approval, design fork, test change, `ATTENTION`, `BLOCKED`, or loop safeguard:
+1. Pipeline mode: set `status.md` to `WAITING` with a one-line reason.
+2. Present the decision concisely in chat with options and a recommended default where applicable.
+3. Stop until the user replies.
 
 ## Change types
 
-`spec` sets one type per run. It decides the branch prefix and the commit type.
-
 | Type | Use for | New tests |
 |---|---|---|
-| `feat` | New behavior | One per acceptance criterion |
-| `fix` | A bug | A regression test that fails before the fix |
-| `refactor` | Same behavior, better code | May be zero |
-| `chore` | Dependencies, tooling, build | May be zero |
-| `docs` | Documentation only | May be zero |
+| `feat` | New behavior | 1 per AC (+ `test` edge cases) |
+| `fix` | Bug fix | Regression test failing before fix |
+| `refactor` / `chore` / `docs` | Behavior-preserving / tooling / docs | May be 0 (existing suite baseline) |
 
-## Git
+## Git, tools & safety
 
-- Branch: `<type>/<slug>`, e.g. `feat/checkout-flow`, created from the latest
-  default branch. Never commit to the default branch.
-- Commits: Conventional Commits with the task ID when there is one:
-  `feat(cart): add empty-cart check [T3]`, `fix(cart): handle null total [F2]`.
-  Record-only commits use `chore(record): <what> [NNNN]`.
-- Each implementation task is exactly one commit.
-- Never merge a pull request. Never force-push a branch other people use.
-  `--force-with-lease` is allowed only on the run's own branch after a rebase.
-- One run at a time per repo. The active run is recorded in
-  `.git/specflow/active` (run folder name and branch).
-
-## Tools
-
-- Find the repo's real commands (test, lint, format check, type-check, build,
-  dependency audit) from its manifests, scripts, CI config and docs. Never
-  guess when the repo says.
-- Lint warnings are failures. Run linters in warnings-as-errors mode.
-- A required tool that is not installed is `BLOCKED missing-tool:<name>`. Never
-  skip the check instead.
-
-## Safety
-
-- Never read `.env` files, credential files, private keys or secret stores.
-- Never write secrets, tokens or personal data into `.record/`.
-- Never delete files outside the run's own scope. Never run `git clean`.
-- Follow the repo's own instructions (`AGENTS.md`, `CLAUDE.md`,
-  `CONTRIBUTING.md`) unless they conflict with an approved spec or plan; if they
-  do, raise it with the user.
+- **Branch:** `<type>/<slug>` from latest default branch. Never dirty or commit to the default branch. One active run per repo (`<git-common-dir>/specflow/active`).
+- **Commits:** Conventional Commits (`feat(cart): check empty cart [T3]`, `fix(cart): handle null [F2]`, `chore(record): <what> [NNNN]`). 1 commit per task. Piggyback `status.md` updates onto stage record commits when convenient.
+- **PR safety:** never merge a PR; never force-push shared branches (`--force-with-lease` on run branch after rebase only); never push extra commits after CI passes on an open PR.
+- **Tools:** derive real commands from manifests, scripts, and CI config—never guess. Lint warnings are errors. Missing required tool → `BLOCKED missing-tool:<name>`, never skipped.
+- **Safety:** never read `.env`, credentials, private keys, or secret stores; never write secrets or PII to `.record/`; never run `git clean` or delete files outside scope; follow repo instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) unless they conflict with an approved spec/plan (if so, ask user).
