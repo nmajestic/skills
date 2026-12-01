@@ -1,104 +1,65 @@
 ---
 name: review
-description: Specflow stage 6. Independent code review by 8 parallel reviewer personas with fresh context, followed by a verifier that removes duplicates, tries to disprove every finding and assigns severity. Every finding must be fixed before a pull request opens. Use after verify passes in a Specflow run.
+description: Specflow stage 6. Independent code review by up to 8 fresh-context reviewer personas (smart-routed by diff profile and round type) plus an adversarial verifier that deduplicates, disproves false positives, and grades severity. Use after verify passes.
 license: MIT
 ---
 
 # review
 
-Judges whether the code does what the spec asked for and is good code. It is
-the only stage that judges, and it runs only after `verify` passes. It never
-changes code.
+The only judgment stage. Runs only after `verify PASS`. Never modifies code.
 
-Read `references/conventions.md` and `references/personas.md` first.
+Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
+Load `references/personas.md` when dispatching reviewers. Load `references/verifier.md` ONLY inside the verifier subagent.
 
-## Inputs
+## Step 0: Prepare diff once
 
-Every reviewer reads:
+Run once per round so reviewers share one diff file instead of running `git diff` repeatedly:
+```bash
+bash <skill-dir>/scripts/prepare-diff.sh --run <NNNN> --round <n> [--from <last-reviewed-sha>]
+```
+Omit `--from` for **Full** / **Final** rounds; pass `--from <last-reviewed-sha>` for **Fix** rounds.
+*(Fallback if script unavailable: write `git diff <range> -- . ':!.record'` to `<git-common-dir>/specflow/tmp/NNNN/review-r<n>.diff`.)*
 
-- `spec.md`, `plan.md`, `tests.md`
-- The code diff for this round (see "Rounds"), excluding `.record/`
-- Any repo file it needs for context
+## Persona routing (zero wasted reviewers)
 
-Reviewers **never** read `implementation.md` (the implementer's explanations
-would bias them) or any other reviewer's findings.
+Skip inapplicable personas and record `SKIPPED <reason>` in `review.md`:
+- `DOCS_ONLY=1` → run ONLY `spec-auditor`, `consumer`, `maintainer` (skip the other 5).
+- `HAS_TESTS=0` (e.g. zero-test `refactor`/`chore`/`docs`) → skip `test-skeptic`.
+- Pure internal refactor with no public API/CLI/UI/config/doc change → skip `consumer`.
 
-## Rounds
+**Fan-out by round & diff size:**
+- **Full / Final round:**
+  - If `Scale=S` and `DIFF_LINES < 80`: pair applicable personas into up to **4** fresh-context subagents (`[spec-auditor + test-skeptic]`, `[bug-hunter + reliability]`, `[attacker + performance]`, `[maintainer + consumer]`). Each still writes per-persona results and keeps strict lens separation.
+  - Otherwise (`M`/`L` or `DIFF_LINES >= 80`): dispatch 1 fresh-context subagent per applicable persona in parallel (up to 8 in one message).
+- **Nits-only Fix round** (previous round had 0 `blocking`, 0 `should-fix`, ≥1 `nit`): skip persona dispatch; run **only the verifier** (1 subagent) on the fix diff to confirm all nits are fixed without regressions → `approved` if clear.
+- **Standard Fix round:** dispatch ONLY personas that raised findings in the prior round + `bug-hunter` (regression check) + `spec-auditor` (if AC behavior or interfaces changed). **Fix-round rule:** never raise new nits on unchanged code—report only unfixed prior findings or regressions introduced by the fix diff.
 
-| Round type | Diff reviewed | Reviewers |
-|---|---|---|
-| **Full** | Default branch merge-base → HEAD | All 8, fresh context |
-| **Fix** | Last reviewed commit → HEAD, plus the code those changes touch | All 8, fresh context |
-| **Final** | Same as Full | All 8, fresh context |
+## Round sequence
 
-Sequence:
-
-1. Round 1 is **Full**. If it comes back clear, the review is approved.
-2. After findings are fixed and `verify` passes again, the next round is
-   **Fix**.
-3. A **Fix** round with findings → fix, verify, another **Fix** round.
-4. A **Fix** round that comes back clear → one **Final** round. Findings in the
-   Final round go back to step 2.
-5. **Approved** only when a Full or Final round has zero findings from all 8
-   reviewers and the verifier.
-
-`run-pipeline` asks for a **Final** round directly after a rebase onto the
-default branch, since the change itself was already approved.
-
-**Safeguard:** if 3 rounds in a row have findings, stop and wait for the user.
-Nothing is dropped and no pull request opens; the user decides how to proceed.
+1. **Round 1 = Full.** Clear → `approved`.
+2. Findings fixed + `verify PASS` → **Fix** round (or **Nits-only** fast path).
+3. Clean Fix round:
+   - If the fix resolved `blocking` findings, changed public interfaces, or touched >2 files → run 1 **Final** (Full) round.
+   - Otherwise (localized `should-fix` / `nit` fixes verified clean) → `approved`.
+4. After a rebase onto the default branch → run 1 **Final** (Full) round directly.
+5. **Safeguard:** 3 consecutive rounds with findings → stop and wait (`review WAITING safeguard`). Nothing is dropped; user decides.
 
 ## Steps (each round)
 
-1. **Dispatch all 8 personas in one message.** Each gets its persona section
-   from `references/personas.md`, the inputs above, the round's diff range, and
-   its output path `.record/NNNN-<slug>/review/round-<n>/<persona>.md`. Each
-   returns one line: `<persona> CLEAR` or `<persona> FINDINGS <n>`.
-2. **If all 8 are `CLEAR`,** skip to step 4.
-3. **Dispatch the verifier** (one subagent, fresh context). It reads the
-   round's persona files and the code they point to, then:
-   - **Merges duplicates** across personas.
-   - **Tries to disprove each finding** by reading the code and, where
-     possible, reasoning through or running the failure scenario. Drops any it
-     disproves, with a one-line reason.
-   - **Assigns severity:** `blocking` (an AC unmet, wrong behavior, security
-     hole, data loss), `should-fix` (a real defect risk or a meaningful cost to
-     performance, reliability or maintenance), `nit` (minor clarity or naming).
-   - **Resolves conflicts** between personas (e.g. Performance wants a cache,
-     Maintainer wants it simpler) using the spec's constraints and the plan's
-     approved decisions. If those don't settle it, marks it `ATTENTION`.
-   - **Fix rounds only:** confirms each finding from the previous round is
-     fixed. One that isn't becomes a finding again.
-   - Writes the round section of `review.md` from `templates/review.md` and
-     returns `verifier FINDINGS <n> ATTENTION <m>` or `verifier CLEAR`.
-4. **Record and commit:** `chore(record): review round <n> [NNNN]`.
+1. **Prepare diff** (Step 0).
+2. **Dispatch reviewers** in one message. Pass each ONLY: its persona card from `references/personas.md`, the exact file/section paths listed in its card, the pre-computed `DIFF_FILE` path, and output path `.record/NNNN-<slug>/review/round-<n>/<persona>.md`.
+   - **Never** pass `implementation.md` or another persona's findings.
+   - Return ONLY: `<persona> CLEAR` or `<persona> FINDINGS <count>`.
+3. **Verify & record:**
+   - **All applicable reviewers `CLEAR`:** read `templates/review.md` just-in-time, copy `spec-auditor`'s `AC check` table into `review.md` (Full/Final rounds) or mark `Previous findings` as fixed (Fix rounds), set Verdict `approved` (or advance to Final if required), and skip verifier.
+   - **Any `FINDINGS` (or Nits-only Fix round):** dispatch 1 fresh-context **verifier** subagent instructing it to read `references/verifier.md`, `templates/review.md`, this round's persona files, and only the cited code lines. It deduplicates, attempts to disprove each finding, enforces evidence/severity rules, checks prior findings (Fix rounds), writes Round `<n>` to `review.md`, and returns `verifier FINDINGS <n> ATTENTION <m> [nits-only]` or `verifier CLEAR`.
+4. **Commit:** `chore(record): review round <n> [NNNN]`.
 5. **Hand back:**
-   - `ATTENTION` items → wait for the user's decision on each. A decision to
-     change something becomes a finding (or a plan or spec change).
-   - Findings → every one, of every severity, goes to `implement` fix mode,
-     then `verify`, then the next round.
-   - Clear Full or Final round → `review PASS`.
-
-## Finding rules
-
-- Every finding has: file and line, what is wrong, **a concrete example of how
-  it fails** ("an empty list makes `total()` panic"), and a suggested fix.
-- No concrete failure example, no `blocking` severity. Vague advice ("consider
-  improving…") is not a finding.
-- Nothing a formatter or linter already enforces.
-- Decisions the user approved in the spec or plan are not reopened as
-  findings. Disagreement with one is raised as `ATTENTION`, never as blocking.
-- Weak tests are findings for the Test Skeptic, but fixing them changes frozen
-  tests, so they always go to the user for approval. An approved change is
-  fixed like any finding; a declined one is closed and recorded as the user's
-  decision.
-
-## Done when
-
-A Full or Final round is clear from all 8 personas and the verifier, every
-`ATTENTION` item is decided, and `review.md` records the verdict `approved`.
+   - `ATTENTION` items → wait for user decision on each (approved change becomes a finding or plan/spec update).
+   - Weak-test findings (`test-skeptic`) → require user approval before modifying frozen tests; declined ones are closed as user decisions.
+   - Remaining findings → `implement` Fix mode → `verify` → next round.
+   - Clear approved round → `review PASS round <n>`.
 
 ## Pipeline receipt
 
-`review PASS round <n>` · `review FINDINGS round <n>: <count>` ·
-`review WAITING attention <m>` · `review WAITING safeguard`
+`review PASS round <n>` · `review FINDINGS round <n>: <count> [nits-only]` · `review WAITING attention <m>` · `review WAITING safeguard`

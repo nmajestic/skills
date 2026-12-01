@@ -2,12 +2,12 @@
 
 - **Run:** NNNN-<slug>
 - **Branch:** <type>/<slug>
+- **Scale:** S | M | L
 - **State:** RUNNING | WAITING | BLOCKED | DONE | CANCELLED
-- **Waiting on:** <one line, or "—">
-- **PR:** <url, or "—">
+- **Waiting on:** —
+- **PR:** —
 
 ## Stages
-
 | Stage | State | Last receipt |
 |---|---|---|
 | spec | PENDING | |
@@ -19,17 +19,13 @@
 | open-pr | PENDING | |
 
 ## Counters
-
 | Counter | Value |
 |---|---|
 | plan revisions | 0 |
-| verify rounds | 0 |
-| review rounds | 0 |
-| review rounds in a row with findings | 0 |
-| CI rounds | 0 |
-| CI rounds in a row failing | 0 |
+| verify rounds / consecutive fails | 0 / 0 |
+| review rounds / consecutive findings | 0 / 0 |
+| CI rounds / consecutive fails | 0 / 0 |
 
 ## Log
-
 | Time | Receipt | Next |
 |---|---|---|

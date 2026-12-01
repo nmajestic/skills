@@ -1,83 +1,58 @@
 ---
 name: verify
-description: Specflow stage 5. Runs every automated check in parallel - full test suite, linter with warnings as errors, format check, type-check, build, dependency audit, and the pipeline's own rules - and reports pass or fail without changing anything. Use after implement in a Specflow run, or to check a branch.
+description: Specflow stage 5. Run all automated checks in parallel via a single deterministic runner (tests with flaky retry, lint with warnings-as-errors, format, type-check, build, audit, and pipeline rule checks) and write verify.md without modifying code. Use after implement or to verify a branch.
 license: MIT
 ---
 
 # verify
 
-Runs the automated checks and reports pass or fail. No judgment, no opinions,
-and the same result every time on the same code.
+Deterministic pass/fail gate. Zero opinions, zero edits—never fix, auto-format, or modify repo files (writes only `.record/NNNN-<slug>/verify.md`).
 
-**verify never changes anything.** No fixes, no auto-formatting, no edits. It
-only writes its own report.
-
-Read `references/conventions.md` first.
+Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
 
 ## Inputs
 
-- `plan.md`: the Commands table.
-- The repo's CI config, so local checks match what CI runs. If CI runs a check
-  the Commands table lacks, run it too and note it.
-- `tests.md`: the frozen test commit and files, the budget and approved test
-  changes.
-- `spec.md` and `plan.md` for the rule checks.
+- `plan.md`: `Commands` table (plus `Risks` for allowed new deps, and any CI checks missing from the table—run those too and note them).
+- `tests.md`: `Frozen test commit`, `Frozen test files`, `Budget`, and `Approved test changes`.
+- `spec.md`: ACs and `test` edge cases (for `ac-tests`).
 
 ## Steps
 
-1. **Clean tree.** Uncommitted changes are `clean-tree FAIL`.
-2. **Dispatch one subagent per check, all in one message** (up to 8 at once,
-   queue the rest). Each runs exactly one check, writes the full output to
-   `.git/specflow/logs/NNNN/verify-r<round>-<check>.log`, and returns one receipt
-   line with a short error excerpt (at most ten words) if it failed.
+1. **Run all checks in 1 parallel shell execution** using `<skill-dir>/scripts/run-checks.sh` (do NOT spawn separate LLM subagents per check):
+   ```bash
+   bash <skill-dir>/scripts/run-checks.sh \
+     --run <NNNN> --round <n> \
+     --frozen-commit <hash> \
+     --frozen-files "<csv from tests.md>" \
+     --approved-files "<csv from tests.md Approved test changes>" \
+     --check tests="<cmd>" --check lint="<cmd>" --check format="<cmd>" \
+     --check type-check="<cmd>" --check build="<cmd>" --check audit="<cmd>" \
+     [--skip <name>="<plan N/A reason>"]
+   ```
+   The script runs all code checks concurrently in OS background processes, retries `tests` once on failure to detect `FLAKY`, executes deterministic rule checks (`clean-tree`, `frozen-tests`, `deps`, `hygiene`, `secrets`), writes full logs to `<git-common-dir>/specflow/logs/NNNN/verify-r<n>-<check>.log`, and prints one-line receipts.
+   *(Fallback if script cannot run: dispatch 1 subagent running the same commands in parallel via `&` + `wait`.)*
 
-### Code checks
+2. **Finish rule checks (fast, inline from receipts + `tests.md`):**
+   - `ac-tests`: confirm every AC and `test` edge case in `spec.md` has a passing test in `tests.md` (for `refactor`/`chore`/`docs` with 0 new tests, `tests PASS` satisfies this).
+   - `test-budget`: confirm `tests.md` count ≤ budget unless approved.
+   - `deps`: if script emitted `deps CHECK`, inspect the `deps` log and verify every added dependency is listed in `plan.md → Risks`; unlisted dep → `deps FAIL`.
+   - `hygiene`: if script emitted `hygiene FAIL`, inspect the `hygiene` log—ignore clear false positives inside test-fixture strings, fail any real debug print / commented-out code / new `TODO`/`FIXME`.
+   - `audit`: if `audit FAIL` AND `deps PASS` AND `plan.md` recorded the exact same pre-existing advisories, note `audit PASS (pre-existing advisories only, no dep changes)` instead of looping infinitely.
 
-| Check | Rule |
-|---|---|
-| `tests` | Full suite. Rerun any failing test once: fails twice is `FAIL`, passes on rerun is `FLAKY` (still a failure). |
-| `lint` | Warnings are errors (e.g. `clippy -D warnings`, `eslint --max-warnings 0`). |
-| `format` | Check mode only (e.g. `cargo fmt --check`, `prettier --check`). |
-| `type-check` | |
-| `build` | |
-| `audit` | Dependency vulnerability audit where the stack has one. |
+3. **Record & commit.** Read `templates/verify.md` just-in-time, append Round `<n>` to `.record/NNNN-<slug>/verify.md` (every check, command, status, excerpt), and commit:
+   `chore(record): verify round <n> [NNNN]`
 
-### Rule checks
-
-Run these together in one subagent; they are fast and read-only.
-
-| Check | Fails when |
-|---|---|
-| `ac-tests` | An AC or "test" edge case in `tests.md` has no test, or its test doesn't pass (refactor, chore and docs runs with no new tests: the full suite passing satisfies this) |
-| `test-budget` | New tests exceed the budget without a logged approval |
-| `frozen-tests` | A frozen test file listed in `tests.md` changed after the frozen test commit, with no matching approved change |
-| `deps` | A dependency was added that the plan doesn't list |
-| `hygiene` | The code diff (excluding `.record/`) adds debug prints, commented-out code or new TODO/FIXME lines |
-| `secrets` | The diff contains something that looks like a key, token or password (use `gitleaks` if installed, otherwise a pattern scan of the diff) |
-
-3. **Statuses.** `SKIPPED` only when `plan.md` marks the check `N/A` with a
-   reason. A tool that should exist but isn't installed is
-   `BLOCKED missing-tool:<name>`, never skipped.
-4. **Write the report.** Append a round section to
-   `.record/NNNN-<slug>/verify.md` from `templates/verify.md`: every check,
-   its command, its status and the excerpt. Commit:
-   `chore(record): verify round <n> [NNNN]`.
-5. **Hand back.** Every check passes → `verify PASS`. Otherwise →
-   `verify FAIL`, listing only the failing checks with their log paths, for
-   `implement` fix mode.
+4. **Hand back:**
+   - Any `BLOCKED missing-tool:<name>` → `verify BLOCKED missing-tool:<name>`.
+   - All `PASS` (or `SKIPPED` per `plan.md`) → `verify PASS round <n>`.
+   - Otherwise → `verify FAIL round <n>: <failing checks>` with log paths for `implement` Fix mode.
 
 ## Rules
 
-- Report the real error output, never a guess at the cause.
-- Never mark a check passed that didn't run.
-- Same commands, same order, every round.
-- In standalone mode, report and stop.
-
-## Done when
-
-Every check is `PASS` (or `SKIPPED` with the plan's reason).
+- Report real error excerpts, never guessed causes. Never mark an unrun check `PASS`.
+- Same commands, same order every round. Lint always fails on warnings.
+- Standalone: report and stop.
 
 ## Pipeline receipt
 
-`verify PASS round <n>` · `verify FAIL round <n>: <check>, <check>` ·
-`verify BLOCKED missing-tool:<name>`
+`verify PASS round <n>` · `verify FAIL round <n>: <check>, <check>` · `verify BLOCKED missing-tool:<name>`

@@ -2,56 +2,37 @@
 
 - **Run:** NNNN-<slug>
 - **Type:** feat | fix | refactor | chore | docs
-- **Issue:** <link, or "none">
+- **Scale:** S | M | L
+- **Issue:** <url or none>
 - **Status:** draft
 
 ## Problem
+<What is wrong/missing and who it affects.>
 
-<What is wrong or missing today, and who it affects.>
-
-## Scope
-
-<What this change does.>
+## Scope & Behavior
+<What changes and what the user/caller observes step by step.>
 
 ## Non-goals
-
-- <What this change deliberately does not do.>
-
-## Behavior
-
-<What the user or caller sees, step by step.>
+- <Explicitly excluded work.>
 
 ## Reproduction (fix only)
-
-1. <Exact steps that show the bug.>
+1. <Exact repro steps>
 - **Expected:** <…>
 - **Actual:** <…>
 
 ## Acceptance criteria
-
 - **AC-1:** Given <state>, when <action>, then <observable result>.
-- **AC-2:** …
 
 ## Edge cases
-
 | # | Case | Expected | Test? |
 |---|---|---|---|
-| E-1 | <empty input> | <…> | test / no test |
+| E-1 | <case> | <expected> | test / no test |
 
 ## Constraints
-
-- <Performance, compatibility, platforms, dependencies ruled out, required
-  libraries. "None" if none.>
+- <Performance, compat, platform, library constraints, or "None".>
 
 ## Split
-
-<"Not split", or the ordered parts. This spec covers part 1 only.>
-
-| Part | Covers | Depends on |
-|---|---|---|
-| 1 | <…> | — |
-| 2 | <…> | part 1 merged |
+<"Not split", or ordered parts (this spec covers part 1 only).>
 
 ## Open questions
-
 <Must be empty before approval.>

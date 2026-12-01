@@ -1,6 +1,6 @@
 {
   "name": "specflow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A spec-driven engineering pipeline for agent-written changes: spec, plan, tests first, parallel implementation, automated checks, an 8-persona review, and a pull request.",
   "author": {
     "name": "Nicholas Majestic"

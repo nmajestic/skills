@@ -41,6 +41,10 @@ for dir in "$root"/skills/*/; do
   for ref in $(grep -oE '(templates|references)/[a-z0-9_.-]+\.md' "$file" | sort -u); do
     [ -f "$dir/$ref" ] || err "$name: SKILL.md mentions $ref, which does not exist"
   done
+  for ref in $(grep -oE 'scripts/[a-z0-9_.-]+\.sh' "$file" | sort -u); do
+    [ -f "$dir/$ref" ] || err "$name: SKILL.md mentions $ref, which does not exist"
+    [ -x "$dir/$ref" ] || err "$name: $ref is not executable"
+  done
 done
 
 # 5. The pipeline has exactly the expected skills.
@@ -49,8 +53,9 @@ actual=$(ls "$root/skills" | sort | tr '\n' ' ' | sed 's/ $//')
 [ "$actual" = "$expected" ] || err "skills folder has '$actual', expected '$expected'"
 
 # 6. Shell scripts parse.
-for s in "$root"/scripts/*.sh; do
-  bash -n "$s" || err "$(basename "$s") has a syntax error"
+for s in "$root"/scripts/*.sh "$root"/skills/*/scripts/*.sh; do
+  [ -f "$s" ] || continue
+  bash -n "$s" || err "$s has a syntax error"
 done
 
 if [ "$fail" -eq 0 ]; then echo "PASS all checks"; fi

@@ -1,95 +1,62 @@
 ---
 name: write-tests
-description: Specflow stage 3. Writes a small, intentional set of failing tests straight from an approved spec's acceptance criteria, before any implementation, and commits them as their own commit. Use after a plan is approved in a Specflow run.
+description: Specflow stage 3. Write a minimal, intentional set of failing tests directly from an approved spec's acceptance criteria before implementation, and commit them as frozen tests. Use after plan approval.
 license: MIT
 ---
 
 # write-tests
 
-Turns acceptance criteria into tests that fail now and will pass once the
-feature does what the spec says. This checks the code against what the user
-**asked for**, independently of how the plan chose to build it.
+Turn acceptance criteria into failing tests independent of the plan's implementation strategy, so a flawed plan cannot produce tests that agree with it.
 
-Read `references/conventions.md` first.
+Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
 
-## Inputs
+## Strict input firewall
 
-- `spec.md` (approved): acceptance criteria and edge cases marked "test".
-- From `plan.md` (approved), **only**: the Context section's test conventions,
-  the Interfaces section, the Coverage table's test file paths, and the test
-  command. Never pass the plan's Approach, Tasks or Waves to test writers, so
-  the tests cannot inherit the plan's mistakes.
+Pass test-writer subagents ONLY:
+- `spec.md` (approved): ACs and `test`-tagged edge cases.
+- From `plan.md` (approved), **ONLY**: `Context` test conventions, `Interfaces`, `Coverage` test file paths, and `Commands` test command.
+- **NEVER** pass `plan.md`'s `Approach`, `Tasks`, or `Waves`.
 
-## Few, intentional tests
+## Test quality rules
 
-- **One test per AC by default.** A second only if the AC holds two separate
-  behaviors.
-- **Edge cases only when the spec marks them "test".**
-- **Every test names the bug it would catch,** in `tests.md`. If no realistic
-  bug comes to mind, cut the test.
-- **Behavior over internals.** Test through public interfaces: what a user or
-  caller observes.
-- **Never test** what the compiler, type system or framework already
-  guarantees, trivial getters and setters, or anything the spec didn't ask for.
-- **Budget:** number of new tests ≤ number of ACs + edge cases marked "test".
-  Going over needs the user's approval.
-- **Fake only what's outside the code's control** (network, clock, external
-  services). Never fake the code under test.
-- **Deterministic:** no real network, no sleeps, fixed seeds and times.
+- **1 test per AC** by default (2 only if AC contains two distinct behaviors). Edge cases ONLY if tagged `test` in `spec.md`.
+- **Budget:** `new tests ≤ count(ACs) + count(test edge cases)`. Exceeding requires user approval.
+- **Bug-first:** every test names the realistic bug it catches in `tests.md`; if none comes to mind, cut it.
+- **Behavior over internals:** assert through public interfaces; never test compiler/type guarantees or trivial getters/setters.
+- **No tautologies:** fake ONLY external boundaries (network, clock, external services)—never mock the code under test, and never assert only "no error".
+- **Deterministic:** no real network, no sleeps, fixed seeds/clocks.
+- **Separate files:** verify no frozen test file appears in any `plan.md` task's `Files` list (if it does, return `BLOCKED plan-mismatch: test file overlaps impl task`).
 
-## By change type
-
-- `feat`: as above.
-- `fix`: a regression test that reproduces the spec's reproduction steps and
-  fails on the current code for that exact reason.
-- `refactor`, `chore`, `docs`: zero new tests is allowed when the criteria only
-  say existing behavior is unchanged. Run the existing suite to record a
-  passing baseline. Add a test only for a criterion that names a specific
-  at-risk behavior the suite doesn't cover.
+By change type:
+- `feat`: full rules above.
+- `fix`: regression test matching `spec.md` reproduction steps and failing for that exact reason.
+- `refactor` / `chore` / `docs`: 0 new tests allowed if ACs only preserve existing behavior; run existing suite to record passing baseline. Add tests only for explicitly named uncovered at-risk ACs.
 
 ## Steps
 
-1. **Stubs first (one subagent).** If the tests won't compile or import without
-   the new code, create bare stubs from the plan's Interfaces: correct
-   signatures and types, no logic (`todo!()`, `raise NotImplementedError`,
-   `throw new Error("not implemented")`). Receipt: `stubs DONE <n> files` or
-   `stubs SKIPPED`.
-2. **Write tests in parallel.** Group criteria by the test file the plan's
-   Coverage table assigns. Dispatch one subagent per test file, up to 8 at
-   once, in one message. Each gets: its criteria and edge cases, the
-   interfaces, the test conventions, and its one file path. It writes only
-   that file and returns `<file> DONE <n> tests`.
-3. **Run the tests (one subagent).** It runs the test command and reports one
-   line per new test: `<test> FAIL <reason>` or `<test> PASS`, plus
-   `existing PASS` or `existing FAIL <n>`.
-4. **Check each failure is the right kind.** A failed assertion or an
-   unimplemented stub is right. A syntax error, wrong import or missing fixture
-   is wrong: fix the test and rerun.
-5. **Flag tests that already pass.** Either the behavior exists already or the
-   test is too weak. Strengthen or cut it; if the behavior really exists, stop
-   and tell the user (`BLOCKED spec-gap`).
-6. **Existing tests must still pass.** If stubs broke any, fix the stubs.
-7. **Write `tests.md`** from `templates/tests.md`.
-8. **Commit** tests and stubs together, before any implementation:
-   `test(<scope>): add failing tests for <slug> [NNNN]`. Record the commit
-   hash and the list of test files in `tests.md`. Those test files are now
-   frozen. Stub files are not frozen: `implement` fills them in.
+1. **Dispatch (scale-aware, fresh context):**
+   - **`S` (1 test file):** dispatch **1** isolated subagent to create any needed bare stubs (matching `Interfaces`, body = `todo!()` / `NotImplementedError` / `throw new Error("not implemented")`), write the test file, run the test command, and return `<file> DONE <n> tests` + per-test failure receipts (`<test> FAIL <reason>` / `<test> PASS`) + `existing PASS|FAIL <n>`.
+   - **`M`/`L` (multiple test files):**
+     a. If tests won't compile/import without new symbols, dispatch 1 stub subagent (`stubs DONE <n> files` or `stubs SKIPPED`).
+     b. Dispatch 1 writer subagent per test file in parallel (up to 8 in one message). Each writes only its file and returns `<file> DONE <n> tests`.
+     c. Dispatch 1 runner subagent to run the test command and return per-test receipts + `existing PASS|FAIL <n>`.
+2. **Validate failure quality:**
+   - **Good red:** assertion failure or unimplemented stub error on the target behavior.
+   - **Bad red:** syntax error, wrong import, missing fixture → fix test and rerun.
+   - **Already passing:** test is too weak (strengthen it) or behavior already exists (`BLOCKED spec-gap`).
+   - **Existing suite broken:** fix stubs until existing tests pass.
+3. **Commit & record.**
+   a. Commit tests and stubs first, before any implementation:
+      `test(<scope>): add failing tests for <slug> [NNNN]`
+   b. Capture that commit's SHA (`git rev-parse --short HEAD`).
+   c. Read `templates/tests.md` just-in-time, write `.record/NNNN-<slug>/tests.md` with that exact `Frozen test commit` SHA and frozen test file list, and commit:
+      `chore(record): record frozen tests [NNNN]`
+   Stubs are **not** frozen; `implement` fills them in.
 
-## Test changes after this stage
+## Frozen test policy
 
-Tests are frozen once committed. Any later change to a frozen test file, by
-any stage, needs the user's approval first. Ask with: the
-test, the proposed change, and why. Log each approved change in `tests.md`.
-`verify` fails any unapproved change.
-
-No approval stop otherwise: show a short summary and continue.
-
-## Done when
-
-Every AC (and every "test" edge case) has a test, every new test fails for the
-right reason, every existing test passes, the budget holds, and the tests are
-committed.
+Once committed, modifying any frozen test file requires explicit user approval (show test, proposed change, reason) and an entry in `tests.md → Approved test changes`. `verify` fails unapproved edits. No approval pause otherwise—summarize briefly and continue.
 
 ## Pipeline receipt
 
-`write-tests DONE <n> tests <hash>` or `write-tests BLOCKED <reason>`.
+`write-tests DONE <n> tests <hash>` · `write-tests BLOCKED <reason>`

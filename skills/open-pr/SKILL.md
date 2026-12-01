@@ -1,74 +1,47 @@
 ---
 name: open-pr
-description: Specflow stage 7. Once verify passes and review is approved, rebases onto the default branch, pushes, opens a ready-for-review pull request with a factual description built from the run's record, then watches CI and hands failures back for fixing. Use at the end of a Specflow run.
+description: Specflow stage 7. Once verify passes and review is approved, rebase onto the default branch, push, open or update a ready-for-review pull request from the run record, and watch CI. Use at the end of a Specflow run.
 license: MIT
 ---
 
 # open-pr
 
-Publishes finished work as a pull request a reviewer can understand without
-opening the run folder, then sees it through CI. No approval step: if every
-condition passes, it opens the PR.
+Publish verified, approved work as a self-contained pull request and see it through CI. No approval pause—if all gates hold, publish.
 
-Read `references/conventions.md` first.
+Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
 
-## Conditions (all must hold, or stop)
+## Preconditions (all required, else stop)
 
-- `verify.md`: the latest round is `PASS`.
-- `review.md`: verdict `approved`, from a Full or Final round.
-- No code has changed since either of those rounds:
-  `git diff <reviewed commit> HEAD -- . ':!.record'` is empty.
-- No `ATTENTION` item is undecided.
-- `gh` is installed and signed in (`gh auth status`). Otherwise
-  `BLOCKED missing-tool:gh`.
+- `verify.md`: latest round is `PASS`.
+- `review.md`: `Verdict: approved`.
+- Zero code changes since verified/reviewed commit: `git diff <reviewed-sha> HEAD -- . ':!.record'` is empty.
+- Zero undecided `ATTENTION` items.
+- `gh auth status` succeeds (otherwise `open-pr BLOCKED missing-tool:gh`).
 
 ## Steps
 
-1. **Check the conditions above.**
-2. **Rebase.** Fetch the default branch and rebase the run branch onto it.
-   - Nothing new on the default branch → continue.
-   - Rebased cleanly but brought in new commits → hand back
-     `open-pr FAIL rebased`. `verify` and a Final review round run again on
-     the rebased code, then `open-pr` starts over.
-   - Conflicts → `git rebase --abort` and hand back
-     `open-pr BLOCKED merge-conflict` for `implement` to resolve.
-3. **Write the description** from `templates/pr.md` into
-   `.record/NNNN-<slug>/pr.md`, using spec, tests, verify, review and the
-   implementation log's follow-ups. Commit:
-   `chore(record): pull request description [NNNN]`.
-4. **Push.** `git push -u origin <branch>`. If the branch was pushed before and
-   has since been rebased, use `--force-with-lease` (the run's own branch
-   only).
-5. **Open the PR** as ready for review, never as a draft:
-   `gh pr create --base <default> --title "<title>" --body-file <pr.md>`.
-   - Title: `<type>(<scope>): <summary>` from the spec.
-   - GitHub issue: include `Closes #<n>`. Other trackers: include the link.
-6. **Record** the PR URL in `pr.md` (and `status.md` in pipeline mode).
-7. **Watch CI.** One subagent runs `gh pr checks <number> --watch` and returns
-   `ci PASS`, `ci SKIPPED no checks`, or `ci FAIL <job>, <job>`. On failure it
-   saves `gh run view <run-id> --log-failed` to
-   `.git/specflow/logs/NNNN/ci-r<round>-<job>.log` and returns the failing jobs
-   with a short excerpt each.
-8. **Hand back.**
-   - CI passes → `open-pr DONE <url>`.
-   - CI fails → `open-pr FAIL ci round <n>: <jobs>`. The failures go to
-     `implement` fix mode, then `verify`, then a review Fix round followed by a
-     Final round, then `open-pr` pushes and watches CI again.
-   - **Safeguard:** after 3 CI rounds in a row that fail, stop and wait for
-     the user.
+1. **Check preconditions.**
+2. **Rebase onto default branch:** `git fetch origin` and `git rebase origin/<default>`.
+   - Up to date → continue.
+   - Rebased cleanly with new upstream commits → hand back `open-pr FAIL rebased` (`verify` + Final `review` run on rebased code, then `open-pr` retries).
+   - Conflicts → `git rebase --abort` and return `open-pr BLOCKED merge-conflict` (`implement` Rebase mode handles it).
+3. **Write PR description.** Read `templates/pr.md` just-in-time and write `.record/NNNN-<slug>/pr.md` (clean, factual PR body ONLY—no placeholder metadata footer) using `spec.md`, `tests.md`, `verify.md`, `review.md`, and `implementation.md → Follow-ups`. Commit:
+   `chore(record): pull request description [NNNN]`
+   *(In pipeline mode, also update `status.md` in the same commit to avoid extra commits.)*
+4. **Push:** `git push -u origin <branch>` (use `--force-with-lease` ONLY if previously pushed and rebased on the run's own branch).
+5. **Open or update PR (never draft):**
+   - Check if a PR already exists for this branch: `gh pr view --json number,url 2>/dev/null`.
+   - **No PR yet:** `gh pr create --base <default> --title "<type>(<scope>): <summary>" --body-file .record/NNNN-<slug>/pr.md`. Include `Closes #<n>` for GitHub issues or tracker URL otherwise.
+   - **PR already exists (CI retry round):** `gh pr edit <number> --body-file .record/NNNN-<slug>/pr.md`.
+   - Store PR URL in `<git-common-dir>/specflow/active` (do NOT push a post-PR commit that would re-trigger CI).
+6. **Watch CI** (1 subagent or command): `gh pr checks <number> --watch`.
+   - `ci PASS` or `ci SKIPPED no checks` → return `open-pr DONE <url>`. **Never push another commit after CI passes** (would invalidate green CI on PR HEAD).
+   - `ci FAIL <jobs>` → save `gh run view <run-id> --log-failed` to `<git-common-dir>/specflow/logs/NNNN/ci-r<round>-<job>.log`, return `open-pr FAIL ci round <n>: <jobs>` with short excerpts.
+   - **Safeguard:** 3 consecutive failing CI rounds → stop and wait for user.
 
-## Rules
+## Rules & pipeline receipt
 
-- Never merge the PR.
-- Never force-push a branch other people use.
-- The description sticks to facts. No selling.
-- In standalone mode: open the PR, watch CI once, report the result, and stop.
+- Never merge the PR. Never force-push shared branches. Facts only—no hype.
+- Standalone: open/update PR, watch CI once, report, stop.
 
-## Done when
-
-The PR is open, CI is green (or there is no CI), and the user has the link.
-
-## Pipeline receipt
-
-`open-pr DONE <url>` · `open-pr FAIL rebased` · `open-pr FAIL ci round <n>: <jobs>` ·
-`open-pr BLOCKED <reason>`
+`open-pr DONE <url>` · `open-pr FAIL rebased` · `open-pr FAIL ci round <n>: <jobs>` · `open-pr BLOCKED <reason>`

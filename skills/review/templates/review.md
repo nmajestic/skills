@@ -3,43 +3,37 @@
 - **Run:** NNNN-<slug>
 - **Verdict:** in progress | approved
 
-## Round <n> — <Full | Fix | Final> — <diff range>
+## Round <n> — <Full | Fix | Final> — <range>
 
 | Persona | Result |
 |---|---|
 | spec-auditor | CLEAR |
-| bug-hunter | FINDINGS 2 |
+| bug-hunter | CLEAR |
 | attacker | CLEAR |
 | performance | CLEAR |
-| reliability | FINDINGS 1 |
-| maintainer | FINDINGS 1 |
+| reliability | CLEAR |
+| maintainer | CLEAR |
 | test-skeptic | CLEAR |
 | consumer | CLEAR |
 
-### AC check (Full and Final rounds)
-
+### AC check (Full / Final rounds)
 | AC | Met? | Evidence |
 |---|---|---|
-| AC-1 | yes | <file:line, test> |
+| AC-1 | yes | `<file:line>, <test>` |
 
 ### Findings
-
 | ID | Severity | Where | Problem | Fails when | Fix | From |
 |---|---|---|---|---|---|---|
-| R1-F1 | blocking | <path:line> | <…> | <…> | <…> | bug-hunter-1, reliability-1 |
 
 ### Dropped
-
-| Persona finding | Why it was disproved |
+| Persona finding | Why disproved |
 |---|---|
 
-### Attention (needs your decision)
-
-| ID | Question | Options | Your decision |
+### Attention (user decision)
+| ID | Question | Options | Decision |
 |---|---|---|---|
 
 ### Previous findings (Fix rounds)
-
 | ID | Fixed? |
 |---|---|
 
