@@ -41,7 +41,7 @@ scripts/install.sh --project ~/app    # ~/app/.agents/{skills,agents,rules} (als
 - Run a read-only codebase audit: `/audit [path] [--focus all|security|bugs|perf|deps|tests]`
 - Deliver a change end-to-end: `/run add a --json flag to the export command`
 - Manage an active run: `run resume` · `run status` · `run cancel`
-- Open the live UI board in the Antigravity App: call `open_board` (or launch **Astack Board** from the Plugins menu)
+- Open the live UI in the Antigravity App: call `open_board` (or launch **Pipelines** from the Plugins menu)
 
 ## Pipeline overview
 
@@ -178,7 +178,7 @@ hooks.json             Lifecycle hook bindings (scripts/astack-hooks.mjs)
 mcp_config.json        Local stdio MCP server config (scripts/astack-mcp.mjs)
 agents/                Custom Antigravity agents (5 definitions)
 rules/                 Scoped Antigravity rules (4 files)
-assets/                logo.svg and single-file MCP App Board UI (board.html)
+assets/                logo.svg and single-file MCP App Pipelines UI (board.html)
 skills/<name>/         11 skills (SKILL.md, references/, scripts/)
 shared/conventions.md  Shared skill rules (source of truth)
 scripts/               astack-hooks.mjs, astack-mcp.mjs, test-plugin.mjs, sync-shared.sh, check.sh, install.sh

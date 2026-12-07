@@ -392,14 +392,14 @@ function listRunsImpl(args) {
 const TOOLS = [
   {
     name: 'open_board',
-    description: 'Open the interactive Astack Board view showing live pipeline run state, logs, history, and interactive codebase dependency graph.',
+    description: 'Open the interactive Pipelines view showing live pipeline run state, logs, history, and interactive codebase dependency graph.',
     inputSchema: { type: 'object', properties: { repoPath: { type: 'string' } }, additionalProperties: false },
     _meta: {
       ui: { resourceUri: 'ui://astack/board.html' },
       'com.google.antigravity/ui': {
         entrypoints: [
-          { type: 'aux_pane', title: 'Astack Board' },
-          { type: 'global', title: 'Astack Board' }
+          { type: 'aux_pane', title: 'Pipelines' },
+          { type: 'global', title: 'Pipelines' }
         ]
       }
     }
@@ -532,8 +532,8 @@ function handleRequest(req) {
         const graphSummary = enrichGraphHubs(runState.repoRoot, hubs);
         const payload = { runState, runs, graphSummary: { ...graphSummary, stats: graph.stats } };
         const text = runState.active
-          ? `Astack Board: active run ${runState.active.run} (${runState.runMeta?.state || 'RUNNING'}) on ${runState.branch}; graph files=${graph.stats.files}`
-          : `Astack Board: no active run on ${runState.branch}; graph files=${graph.stats.files}`;
+          ? `Pipelines: active run ${runState.active.run} (${runState.runMeta?.state || 'RUNNING'}) on ${runState.branch}; graph files=${graph.stats.files}`
+          : `Pipelines: no active run on ${runState.branch}; graph files=${graph.stats.files}`;
         out = toolResponse(payload, text);
       } else if (name === 'get_run_state') {
         const res = getRunStateImpl(args.repoPath);
@@ -587,7 +587,7 @@ function handleRequest(req) {
       result: {
         resources: [
           { uri: 'astack://dashboard', name: 'Astack Dashboard', mimeType: 'text/markdown' },
-          { uri: 'ui://astack/board.html', name: 'Astack Board UI', mimeType: 'text/html;profile=mcp-app' }
+          { uri: 'ui://astack/board.html', name: 'Pipelines', mimeType: 'text/html;profile=mcp-app' }
         ]
       }
     };

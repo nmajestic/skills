@@ -145,6 +145,10 @@ async function testMcpAndHooks(repo, pluginDataDir) {
     assert.equal(toolsList.result.tools.length, 8);
     const boardTool = toolsList.result.tools.find(t => t.name === 'open_board');
     assert.equal(boardTool._meta.ui.resourceUri, 'ui://astack/board.html');
+    assert.deepEqual(
+      boardTool._meta['com.google.antigravity/ui'].entrypoints.map(e => e.title),
+      ['Pipelines', 'Pipelines']
+    );
 
     run('git', ['checkout', '-b', 'feat/demo'], repo);
     const frozenSha = run('git', ['rev-parse', '--short', 'HEAD'], repo).trim();
@@ -247,7 +251,7 @@ async function testMcpAndHooks(repo, pluginDataDir) {
     assert.equal(resList.result.resources.length, 2);
     const boardRes = await rpc('resources/read', { uri: 'ui://astack/board.html' });
     const boardHtml = boardRes.result.contents[0].text;
-    assert.match(boardHtml, /Astack Board/);
+    assert.match(boardHtml, /<title>Pipelines<\/title>/);
     assert.match(boardHtml, /ui\/notifications\/host-context-changed/);
     assert.match(boardHtml, /--color-background-primary/);
     assert.doesNotMatch(boardHtml, /#4f46e5|#818cf8|#0b1120/i);
@@ -256,7 +260,10 @@ async function testMcpAndHooks(repo, pluginDataDir) {
     assert.ok(fs.existsSync(logoPath), 'assets/logo.svg must exist');
     const logoSvg = fs.readFileSync(logoPath, 'utf8');
     assert.ok(logoSvg.trimStart().startsWith('<svg'));
-    assert.match(logoSvg, /<path\b/);
+    assert.match(logoSvg, /viewBox="0 0 24 24"/);
+    assert.match(logoSvg, /stroke-width="1\.75"/);
+    assert.match(logoSvg, /@media \(prefers-color-scheme: dark\)/);
+    assert.doesNotMatch(logoSvg, /<rect\b/i);
     assert.doesNotMatch(logoSvg, /#4338CA|#818CF8/i);
 
     const dashRes = await rpc('resources/read', { uri: 'astack://dashboard' });
