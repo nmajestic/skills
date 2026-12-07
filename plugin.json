@@ -2,13 +2,13 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "astack",
   "displayName": "Astack",
-  "version": "0.3.0",
-  "description": "Spec-driven engineering pipeline with autonomous Engineering Manager approvals, PR review, merge, and codebase auditing.",
+  "version": "0.4.0",
+  "description": "Spec-driven Antigravity plugin with Engineering Manager gates, custom agents, scoped rules, lifecycle hooks, and state/graph MCP tools.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Use /run to build or fix a change from spec through merged PR",
     "Use /audit to inspect this codebase for security, bug, and reliability issues",
-    "Use /review to review the current branch diff across 8 engineering lenses"
+    "Use /graph to map dependencies, hubs, and blast radius in this repo"
   ],
   "author": {
     "name": "Nicholas Majestic"
@@ -27,6 +27,9 @@
     "pull-request",
     "engineering-manager",
     "audit",
+    "code-graph",
+    "doctor",
+    "mcp-app",
     "subagents"
   ]
 }

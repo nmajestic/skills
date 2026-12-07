@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Astack Board</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface2: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+    --ok: #15803d;
+    --ok-bg: #dcfce7;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --err: #b91c1c;
+    --err-bg: #fee2e2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface2: #1f2937;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #818cf8;
+      --accent-soft: #1e1b4b;
+      --ok: #4ade80;
+      --ok-bg: #052e16;
+      --warn: #fbbf24;
+      --warn-bg: #451a03;
+      --err: #f87171;
+      --err-bg: #450a0a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 14px; font-family: var(--sans); font-size: 13px;
+    background: var(--bg); color: var(--text); line-height: 1.45;
+  }
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+  .tabs { display: flex; gap: 6px; }
+  button {
+    font: inherit; cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); border-radius: 6px; padding: 5px 10px; transition: background 0.15s;
+  }
+  button:hover { background: var(--surface2); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.tab.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; margin-bottom: 10px;
+  }
+  .meta-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    font-family: var(--mono); background: var(--surface2); border: 1px solid var(--border);
+  }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .pill.err { background: var(--err-bg); color: var(--err); border-color: transparent; }
+  .stepper { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 10px 0 4px; }
+  .step {
+    text-align: center; padding: 6px 4px; border-radius: 6px; font-size: 11px;
+    background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .step.done { background: var(--ok-bg); color: var(--ok); border-color: transparent; font-weight: 600; }
+  .step.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 700; }
+  .step.fail { background: var(--err-bg); color: var(--err); border-color: transparent; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; }
+  code { font-family: var(--mono); font-size: 11.5px; }
+  .controls { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+  input, select {
+    font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--surface); color: var(--text);
+  }
+  input { flex: 1; min-width: 140px; }
+  .graph-wrap { display: grid; grid-template-columns: 1fr 260px; gap: 10px; }
+  @media (max-width: 720px) { .graph-wrap { grid-template-columns: 1fr; } .stepper { grid-template-columns: repeat(4, 1fr); } }
+  svg { width: 100%; height: 310px; background: var(--surface2); border-radius: 6px; border: 1px solid var(--border); }
+  .node-label { font-family: var(--mono); font-size: 10px; fill: var(--text); pointer-events: none; }
+  .muted { color: var(--muted); }
+  .file-link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="header">
+  <div class="brand">Astack Board <span id="repoLabel" class="pill">loading...</span></div>
+  <div class="tabs">
+    <button class="tab active" data-tab="pipeline">Pipeline &amp; Runs</button>
+    <button class="tab" data-tab="graph">Code Graph</button>
+    <button id="refreshBtn" title="Refresh state">Refresh</button>
+  </div>
+</div>
+
+<div id="tab-pipeline">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong id="activeTitle">No active run</strong>
+      <span id="activeStateBadge" class="pill">IDLE</span>
+    </div>
+    <div class="meta-row" id="activeMeta"></div>
+    <div class="stepper" id="stepper"></div>
+  </div>
+
+  <div class="card">
+    <strong>Stage &amp; Gate Log</strong>
+    <div style="max-height:190px;overflow:auto;margin-top:6px;">
+      <table>
+        <thead><tr><th>Stage / ID</th><th>Status / SHA</th><th>Note</th></tr></thead>
+        <tbody id="logBody"><tr><td colspan="3" class="muted">No events recorded yet.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <strong>Recorded &amp; Recent Runs</strong>
+    <div style="max-height:170px;overflow:auto;margin-top:6px;">
+      <table>
+        <thead><tr><th>Run</th><th>Source</th><th>Details</th></tr></thead>
+        <tbody id="runsBody"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div id="tab-graph" class="hidden">
+  <div class="card">
+    <div class="controls">
+      <button id="buildGraphBtn" class="primary">Build Graph</button>
+      <select id="graphAction">
+        <option value="hubs">Hubs &amp; Cycles</option>
+        <option value="neighbors">Neighbors</option>
+        <option value="impact">Impact (Blast Radius)</option>
+        <option value="symbol">Symbol</option>
+        <option value="path">Path</option>
+      </select>
+      <input id="graphTarget" placeholder="file path or symbol (e.g. src/auth.ts)" />
+      <input id="graphTo" class="hidden" placeholder="target file for path" />
+      <button id="queryGraphBtn">Query</button>
+    </div>
+    <div id="graphStats" class="meta-row"></div>
+  </div>
+
+  <div class="graph-wrap">
+    <div class="card" style="padding:8px;">
+      <svg id="graphSvg" viewBox="0 0 640 310"></svg>
+    </div>
+    <div class="card" style="max-height:326px;overflow:auto;">
+      <strong id="inspectorTitle">Node / Query Inspector</strong>
+      <pre id="inspectorBody" style="margin-top:8px;" class="muted">Run a query or click a graph node.</pre>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const STAGES = ['spec', 'plan', 'write-tests', 'implement', 'verify', 'review', 'land'];
+  let rpcId = 1;
+  const pending = new Map();
+  let currentRepoRoot = '';
+  let lastGraphData = null;
+
+  function notifySize() {
+    try {
+      const h = Math.min(Math.max(document.documentElement.scrollHeight, 220), 780);
+      window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/size-changed', params: { height: h } }, '*');
+    } catch {}
+  }
+
+  function rpcCall(method, params) {
+    return new Promise((resolve, reject) => {
+      const id = rpcId++;
+      pending.set(id, { resolve, reject });
+      window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error('RPC timeout'));
+        }
+      }, 15000);
+    });
+  }
+
+  async function callTool(name, args = {}) {
+    const res = await rpcCall('tools/call', { name, arguments: args });
+    return res?.structuredContent || res;
+  }
+
+  function openFile(relPath) {
+    if (!currentRepoRoot || !relPath) return;
+    const uri = 'file://' + currentRepoRoot.replace(/\/$/, '') + '/' + relPath.replace(/^\//, '');
+    rpcCall('com.google.antigravity/toggle-aux-pane', { tabType: 'fileView', uri }).catch(() => {});
+  }
+
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || msg.jsonrpc !== '2.0') return;
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(msg.error.message || 'RPC error'));
+      else resolve(msg.result);
+      return;
+    }
+    if (msg.method === 'ui/notifications/tool-result') {
+      const sc = msg.params?.structuredContent || msg.params;
+      if (sc) applyInitialData(sc);
+    }
+  });
+
+  function applyInitialData(data) {
+    if (data.runState) renderRunState(data.runState);
+    else if (data.repoRoot) renderRunState(data);
+    if (data.runs) renderRuns(data.runs);
+    if (data.graphSummary) renderGraphSummary(data.graphSummary);
+    notifySize();
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function renderRunState(st) {
+    if (!st) return;
+    currentRepoRoot = st.repoRoot || currentRepoRoot;
+    const repoName = currentRepoRoot ? currentRepoRoot.split('/').pop() : 'workspace';
+    document.getElementById('repoLabel').textContent = `${repoName} (${st.branch || '?'})`;
+
+    const active = st.active;
+    const meta = st.runMeta || {};
+    const titleEl = document.getElementById('activeTitle');
+    const badgeEl = document.getElementById('activeStateBadge');
+    const metaEl = document.getElementById('activeMeta');
+
+    if (active && active.run) {
+      titleEl.textContent = `Run ${active.run}`;
+      const stateWord = meta.state || 'RUNNING';
+      badgeEl.textContent = stateWord;
+      badgeEl.className = 'pill ' + (stateWord === 'DONE' ? 'ok' : (stateWord === 'BLOCKED' || stateWord === 'CANCELLED') ? 'err' : 'warn');
+      metaEl.innerHTML = [
+        `<span class="pill">branch: ${escapeHtml(active.branch || st.branch)}</span>`,
+        `<span class="pill">scale: ${escapeHtml(active.scale || meta.scale || '?')}</span>`,
+        `<span class="pill">PR: ${escapeHtml(active.pr || meta.pr || 'none')}</span>`,
+        `<span class="pill ${st.frozenStatus?.ok === false ? 'err' : 'ok'}">frozen tests: ${escapeHtml(st.frozenStatus?.ok === false ? 'VIOLATED' : (meta.frozenCommit || 'none'))}</span>`
+      ].join('');
+    } else {
+      titleEl.textContent = 'No active Astack run';
+      badgeEl.textContent = st.clean ? 'CLEAN' : `${st.dirtyCount || 0} DIRTY`;
+      badgeEl.className = 'pill ' + (st.clean ? 'ok' : 'warn');
+      metaEl.innerHTML = `<span class="pill">default: ${escapeHtml(st.defaultBranch || 'main')}</span>` +
+        `<span class="pill">.record runs: ${(st.recordFiles || []).length}</span>`;
+    }
+
+    const logs = st.logEntries || [];
+    const stageState = {};
+    for (const row of logs) {
+      const s = (row.stage || '').toLowerCase();
+      if (STAGES.includes(s)) stageState[s] = row.status || '';
+    }
+    const stepperEl = document.getElementById('stepper');
+    stepperEl.innerHTML = STAGES.map(s => {
+      const val = stageState[s] || '';
+      let cls = 'step';
+      if (/PASS|DONE|APPROVE/i.test(val)) cls += ' done';
+      else if (/FAIL|BLOCKED|REJECT/i.test(val)) cls += ' fail';
+      else if (active?.run && !val && Object.keys(stageState).length > 0 && s === STAGES.find(k => !stageState[k])) cls += ' active';
+      return `<div class="${cls}" title="${escapeHtml(s + ': ' + (val || 'pending'))}">${escapeHtml(s)}</div>`;
+    }).join('');
+
+    const logBody = document.getElementById('logBody');
+    if (logs.length === 0) {
+      logBody.innerHTML = '<tr><td colspan="3" class="muted">No events recorded yet.</td></tr>';
+    } else {
+      logBody.innerHTML = logs.slice(-25).reverse().map(r =>
+        `<tr><td><code>${escapeHtml(r.stage)}</code></td><td><code>${escapeHtml(r.status)}</code></td><td>${escapeHtml(r.note)}</td></tr>`
+      ).join('');
+    }
+  }
+
+  function renderRuns(runsData) {
+    const body = document.getElementById('runsBody');
+    const items = [];
+    for (const r of (runsData.recordRuns || [])) {
+      items.push(`<tr><td><code>${escapeHtml(r.run)}</code></td><td>.record</td><td>${escapeHtml(r.files.join(', '))}</td></tr>`);
+    }
+    for (const h of (runsData.history || [])) {
+      items.push(`<tr><td><code>${escapeHtml(h.run || h.runId || '?')}</code></td><td>history</td><td><code>${escapeHtml(h.stage || '')}</code> ${escapeHtml(h.status || '')} — ${escapeHtml(h.note || '')}</td></tr>`);
+    }
+    body.innerHTML = items.length ? items.join('') : '<tr><td colspan="3" class="muted">No recorded runs yet.</td></tr>';
+  }
+
+  function renderGraphSummary(res) {
+    lastGraphData = res;
+    const statsEl = document.getElementById('graphStats');
+    const s = res.stats || {};
+    if (s.files !== undefined) {
+      statsEl.innerHTML = [
+        `<span class="pill">files: ${s.files}</span>`,
+        `<span class="pill">code: ${s.codeFiles}</span>`,
+        `<span class="pill">tests: ${s.testFiles}</span>`,
+        `<span class="pill">edges: ${s.edges}</span>`,
+        `<span class="pill">symbols: ${s.symbols}</span>`,
+        `<span class="pill ${s.cycles > 0 ? 'warn' : 'ok'}">cycles: ${s.cycles}</span>`
+      ].join('');
+    }
+    drawSvgGraph(res);
+    showInspector(res);
+  }
+
+  function drawSvgGraph(res) {
+    const svg = document.getElementById('graphSvg');
+    const nodes = [];
+    const edges = [];
+    const addNode = (id, kind) => {
+      if (!id || nodes.some(n => n.id === id)) return;
+      nodes.push({ id, kind });
+    };
+
+    const h = res.summary || res;
+    if (res.action === 'neighbors' && res.file) {
+      addNode(res.file, 'target');
+      for (const l of (res.outgoing || [])) for (const f of l.files.slice(0, 8)) { addNode(f, 'out'); edges.push([res.file, f]); }
+      for (const l of (res.incoming || [])) for (const f of l.files.slice(0, 8)) { addNode(f, 'in'); edges.push([f, res.file]); }
+    } else if (res.action === 'impact') {
+      for (const t of (res.targets || [])) addNode(t, 'target');
+      for (const f of (res.directDependents || []).slice(0, 12)) { addNode(f, 'in'); if (res.targets?.[0]) edges.push([f, res.targets[0]]); }
+      for (const tf of (res.affectedTests || []).slice(0, 6)) { addNode(tf, 'test'); if (res.targets?.[0]) edges.push([tf, res.targets[0]]); }
+    } else if (res.action === 'path' && res.path?.length) {
+      for (let i = 0; i < res.path.length; i++) {
+        addNode(res.path[i], i === 0 || i === res.path.length - 1 ? 'target' : 'out');
+        if (i > 0) edges.push([res.path[i - 1], res.path[i]]);
+      }
+    } else {
+      for (const f of (h.fanIn || []).slice(0, 8)) addNode(f.path, 'target');
+      for (const f of (h.fanOut || []).slice(0, 6)) addNode(f.path, 'out');
+      for (const e of (h.entrypoints || []).slice(0, 4)) addNode(e, 'entry');
+      const cyc = (h.cycles || [])[0] || [];
+      for (let i = 0; i < cyc.length; i++) {
+        addNode(cyc[i], 'cycle');
+        edges.push([cyc[i], cyc[(i + 1) % cyc.length]]);
+      }
+    }
+
+    if (nodes.length === 0) {
+      svg.innerHTML = '<text x="320" y="155" text-anchor="middle" class="node-label">Click "Build Graph" to index this workspace</text>';
+      return;
+    }
+
+    const cx = 320, cy = 155, rx = 225, ry = 108;
+    const pos = new Map();
+    nodes.forEach((n, idx) => {
+      const ang = (2 * Math.PI * idx) / nodes.length - Math.PI / 2;
+      pos.set(n.id, { x: nodes.length === 1 ? cx : cx + rx * Math.cos(ang), y: nodes.length === 1 ? cy : cy + ry * Math.sin(ang) });
+    });
+
+    const parts = [];
+    for (const [a, b] of edges) {
+      const pa = pos.get(a), pb = pos.get(b);
+      if (pa && pb) parts.push(`<line x1="${pa.x}" y1="${pa.y}" x2="${pb.x}" y2="${pb.y}" stroke="#64748b" stroke-opacity="0.55" stroke-width="1.5" />`);
+    }
+    for (const n of nodes) {
+      const p = pos.get(n.id);
+      const fill = n.kind === 'target' ? '#4f46e5' : n.kind === 'cycle' ? '#dc2626' : n.kind === 'test' ? '#16a34a' : '#475569';
+      const label = n.id.split('/').pop();
+      parts.push(`<g data-node="${escapeHtml(n.id)}" style="cursor:pointer;">`);
+      parts.push(`<circle cx="${p.x}" cy="${p.y}" r="11" fill="${fill}" stroke="#ffffff" stroke-width="1.5" />`);
+      parts.push(`<text x="${p.x}" y="${p.y + 22}" text-anchor="middle" class="node-label">${escapeHtml(label)}</text></g>`);
+    }
+    svg.innerHTML = parts.join('');
+    svg.querySelectorAll('g[data-node]').forEach(g => {
+      g.addEventListener('click', () => inspectNode(g.getAttribute('data-node')));
+    });
+  }
+
+  async function inspectNode(file) {
+    document.getElementById('inspectorTitle').innerHTML = `<span class="file-link" id="openClickedFile">${escapeHtml(file)}</span>`;
+    document.getElementById('openClickedFile').addEventListener('click', () => openFile(file));
+    try {
+      const res = await callTool('graph_query', { action: 'neighbors', target: file, depth: 1, dir: 'both' });
+      showInspector(res);
+    } catch (e) {
+      document.getElementById('inspectorBody').textContent = e.message;
+    }
+  }
+
+  function showInspector(res) {
+    const el = document.getElementById('inspectorBody');
+    el.classList.remove('muted');
+    el.textContent = JSON.stringify(res, null, 2);
+  }
+
+  async function refreshAll() {
+    try {
+      const [st, runs] = await Promise.all([callTool('get_run_state', {}), callTool('list_runs', {})]);
+      renderRunState(st);
+      renderRuns(runs);
+      notifySize();
+    } catch (e) {
+      document.getElementById('activeTitle').textContent = 'Waiting for MCP host: ' + e.message;
+    }
+  }
+
+  document.querySelectorAll('button.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('button.tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.getAttribute('data-tab');
+      document.getElementById('tab-pipeline').classList.toggle('hidden', tab !== 'pipeline');
+      document.getElementById('tab-graph').classList.toggle('hidden', tab !== 'graph');
+      if (tab === 'graph' && !lastGraphData) {
+        callTool('graph_query', { action: 'hubs' }).then(renderGraphSummary).catch(() => {});
+      }
+      notifySize();
+    });
+  });
+
+  document.getElementById('graphAction').addEventListener('change', (e) => {
+    document.getElementById('graphTo').classList.toggle('hidden', e.target.value !== 'path');
+  });
+  document.getElementById('refreshBtn').addEventListener('click', refreshAll);
+  document.getElementById('buildGraphBtn').addEventListener('click', async () => {
+    const res = await callTool('graph_build', {});
+    renderGraphSummary(res);
+  });
+  document.getElementById('queryGraphBtn').addEventListener('click', async () => {
+    const action = document.getElementById('graphAction').value;
+    const target = document.getElementById('graphTarget').value.trim();
+    const to = document.getElementById('graphTo').value.trim();
+    const res = await callTool('graph_query', { action, target, to, depth: 2 });
+    renderGraphSummary(res);
+  });
+
+  (async () => {
+    try {
+      await rpcCall('ui/initialize', {
+        appInfo: { name: 'astack-board', version: '0.4.0' },
+        appCapabilities: {},
+        protocolVersion: '2026-01-26'
+      });
+      window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+      notifySize();
+      await refreshAll();
+    } catch {
+      notifySize();
+    }
+  })();
+})();
+</script>
+</body>
+</html>

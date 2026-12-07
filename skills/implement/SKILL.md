@@ -12,13 +12,13 @@ Execute the approved plan without making design decisions. Read receipts only—
 - **Build:** execute `plan.md` waves. **Fix:** apply specific items from `verify`/`review`/`CI`/`em-review`.
 
 ## Build mode (per wave)
-1. **Strategy:** 1-task wave or `S` → **direct on run branch**. ≥2-task wave → pre-create worktrees sequentially (`worktree.sh create <NNNN> <id>`, add `--no-link-deps` if dep change; set `CARGO_TARGET_DIR` for Rust); dispatch up to 4 workers (8 only on `L`).
+1. **Strategy:** 1-task wave or `S` → **direct on run branch**. ≥2-task wave → pre-create worktrees sequentially (`worktree.sh create <NNNN> <id>`, add `--no-link-deps` if dep change; set `CARGO_TARGET_DIR` for Rust); dispatch up to 4 `worker` subagents (fallback `self`; 8 only on `L`).
 2. **Pass worker ONLY:** task block, `Interfaces`, `Context`, served ACs, commands, `FrozenFiles` (`runs/NNNN.md`), working dir.
 3. **Worker contract:** owned files only (`BLOCKED needs-file:<path>`); never touch frozen tests (`BLOCKED needs-test-change`); compile + run related tests; max 3 distinct hypotheses in `notes/NNNN/<task>.md` (`BLOCKED plan-mismatch|spec-gap|stuck`); zero scope creep/extra deps/debug prints/`TODO`; commit `[Tn]`, return ONLY `<ID> DONE <sha>` or `<ID> BLOCKED <reason>: <detail>`.
 4. **Integrate multi-task wave:** cherry-pick `DONE` commits in ID order (conflict → `--abort`, rerun from HEAD), `worktree.sh cleanup <NNNN>`, quick build check only if ≥2 merged. Update `runs/NNNN.md`. (`verify` runs full suite next.)
 
 ## Fix mode
-- Default **1 worker directly on run branch** (parallel worktrees only if >4 unrelated files).
+- Default **1 `worker` subagent directly on run branch** (parallel worktrees only if >4 unrelated files).
 - Assign monotonic `F1`, `F2`, …; pass ONLY items + file paths + log/finding excerpts + conventions. Fix ONLY reported items; commit `[Fn]`; log in `runs/NNNN.md`.
 
 ## Blocked routing & receipt

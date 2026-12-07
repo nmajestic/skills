@@ -6,7 +6,7 @@ repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$repo_root" || exit 1
 
 # 1. Repo instruction files
-instr="$(find . -maxdepth 2 \( -name AGENTS.md -o -name GEMINI.md -o -name CLAUDE.md -o -name CONTRIBUTING.md \) 2>/dev/null | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//')"
+instr="$(find . -maxdepth 2 \( -name AGENTS.md -o -name GEMINI.md -o -name CONTRIBUTING.md \) 2>/dev/null | sed 's|^\./||' | sort | tr '\n' ' ' | sed 's/ $//')"
 echo "INSTRUCTIONS: ${instr:-none}"
 
 # 2. Tree (max depth 3, pruned, capped at 60)
