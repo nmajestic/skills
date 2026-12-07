@@ -5,14 +5,13 @@ license: MIT
 ---
 
 # run
-Thin orchestrator across 7 Astack stages. Read `references/conventions.md` once at start; tell stages not to re-read. Load each stage skill only when its turn via `lookup_skill` (Antigravity), `activate_skill` (Gemini CLI), or skill name (`astack:<stage>` / `<stage>`). For `resume`/`cancel`/split specs, read `references/lifecycle.md`.
+Thin orchestrator across 7 Astack stages. Read `references/conventions.md` once at start; tell stages not to re-read. Load each stage skill only when its turn via `lookup_skill` (`/<stage>`). For `resume`/`cancel`/split specs, read `references/lifecycle.md`.
 
 ## Commands & Start
-- `run <idea|issue>` | `resume` (or no args if active) | `status` (summarize `runs/NNNN.md`) | `cancel`.
-1. Run `bash <skill-dir>/scripts/preflight.sh`. Stop on `PREFLIGHT FAIL` (`ACTIVE!=none` → offer `resume`/`cancel`; `missing-tool:gh` → stop).
+- `run <idea|issue>` | `resume` (or no args if active) | `status` (summarize `get_run_state` or `runs/NNNN.md`) | `cancel`.
+1. Run `bash <skill-dir>/scripts/preflight.sh` (or `get_run_state`). Stop on `PREFLIGHT FAIL` (`ACTIVE!=none` → offer `resume`/`cancel`; `missing-tool:gh` → stop).
 2. Run `spec` (using `NEXT_RUN`).
-3. On `spec DONE <type>/<slug> scale=<S|M|L>`: write `run=NNNN-<slug>\nbranch=<type>/<slug>\nscale=<S|M|L>\npr=none\nreturn_to=review` to `<git-common-dir>/astack/active`. Initialize `<git-common-dir>/astack/runs/NNNN.md`:
-   `# Run NNNN-<slug>` / `- Branch: <type>/<slug> | Scale: <S|M|L> | State: RUNNING | PR: none | FrozenCommit: none | FrozenFiles: none | Budget: 0/0 | ApprovedTestChanges: none` / `## Log` table (`Stage/ID | Status/SHA | Note`).
+3. On `spec DONE <type>/<slug> scale=<S|M|L>`: call `init_run` (or write `active` + `runs/NNNN.md` under `<git-common-dir>/astack/`). Update stages via `log_run_event` (or append to `runs/NNNN.md`), and call `open_board` when tracking interactively.
 
 ## Routing
 | Receipt | Next |

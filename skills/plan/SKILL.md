@@ -9,7 +9,7 @@ Produce an exact plan so `implement` never guesses. Standalone: read `references
 
 ## Steps
 1. **Input:** require approved `.record/NNNN-<slug>/spec.md`.
-2. **Scan & explore:** run `bash <skill-dir>/scripts/repo-scan.sh`.
+2. **Scan & explore:** run `bash <skill-dir>/scripts/repo-scan.sh` (if `graph_query` or `/graph` is available, run `hubs` / `impact` to check blast radius and coupling).
    - `S` / small `M`: **0** subagent explorers (do targeted reads inline only if needed).
    - Large `M`: max **1** `research` (`flash`) explorer; `L`: max **2** `research` (`flash`) explorers (`≤10` lines: `FILES/CONTRACTS/REUSE/LANDMINES/COMMANDS`).
 3. **Verify tools upfront:** confirm every CI/manifest check command and tool exists; missing required tool → `plan BLOCKED missing-tool:<name>` now. Note pre-existing `audit` advisories.

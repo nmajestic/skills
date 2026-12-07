@@ -14,7 +14,7 @@ Pass test-writer subagents ONLY: `spec.md` (ACs + `test` edges) and from `plan.m
 - `fix`: failing repro regression test. `refactor|chore|docs`: 0 new tests, baseline pass.
 
 ## Steps
-1. **Dispatch (fresh context):** **1** subagent (split up to 3 only on `L` with >4 test files) to create bare stubs (`todo!()`/`NotImplementedError`/`throw`), write tests, run test command, and return `<file> DONE <n> tests`, per-test `<test> FAIL|PASS <reason>`, `existing PASS|FAIL <n>`.
+1. **Dispatch (fresh context):** **1** `test-writer` subagent (fallback `self`; split up to 3 only on `L` with >4 test files) to create bare stubs (`todo!()`/`NotImplementedError`/`throw`), write tests, run test command, and return `<file> DONE <n> tests`, per-test `<test> FAIL|PASS <reason>`, `existing PASS|FAIL <n>`.
 2. **Validate red:** keep good red (assertion/stub failure); fix bad red (syntax/import); strengthen already-passing or `BLOCKED spec-gap`; fix stubs if existing tests broke.
 3. **Commit & record:**
    - Commit tests + stubs: `test(<scope>): add failing tests for <slug> [NNNN]`. Capture short SHA (`git rev-parse --short HEAD`).

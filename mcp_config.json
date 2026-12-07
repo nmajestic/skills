@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "state": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/scripts/astack-mcp.mjs"]
+    }
+  }
+}

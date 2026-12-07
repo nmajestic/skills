@@ -1,43 +1,40 @@
 #!/usr/bin/env bash
-# Validate the Astack repo. Run before committing; CI runs it too.
+# Validate the Astack Antigravity plugin repo. Run before committing; CI runs it too.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fail=0
 err() { echo "FAIL $*"; fail=1; }
 
-# 1. Manifests are valid JSON and their names/versions match.
-for f in .claude-plugin/plugin.json .claude-plugin/marketplace.json .antigravity-plugin/plugin.json; do
-  [ -f "$root/$f" ] || { err "missing manifest $f"; continue; }
-  python3 -m json.tool "$root/$f" > /dev/null \
-    || err "$f is not valid JSON"
-done
-plugin_name=$(python3 -c "import json;print(json.load(open('$root/.claude-plugin/plugin.json'))['name'])")
-plugin_version=$(python3 -c "import json;print(json.load(open('$root/.claude-plugin/plugin.json'))['version'])")
-market_version=$(python3 -c "import json;m=json.load(open('$root/.claude-plugin/marketplace.json'));matches=[p for p in m['plugins'] if p['name']=='$plugin_name'];print(matches[0]['version'] if matches else '')")
-[ "$plugin_version" = "$market_version" ] \
-  || err "version mismatch or missing plugin '$plugin_name': plugin.json $plugin_version, marketplace.json ${market_version:-<missing>}"
+# 1. Exclusively an Antigravity plugin: legacy multi-provider manifests must not exist.
+[ ! -e "$root/.claude-plugin" ] || err ".claude-plugin must not exist"
+[ ! -e "$root/.antigravity-plugin" ] || err ".antigravity-plugin must not exist (use root plugin.json)"
+[ ! -e "$root/CLAUDE.md" ] || err "CLAUDE.md must not exist"
 
-agy_check=$(python3 -c "
-import json, os, sys
-p = '$root/.antigravity-plugin/plugin.json'
-d = json.load(open(p))
+# 2. Canonical root plugin.json is valid and conforms strictly to schema.
+manifest="$root/plugin.json"
+[ -f "$manifest" ] || err "missing root plugin.json"
+if [ -f "$manifest" ]; then
+  python3 -m json.tool "$manifest" > /dev/null || err "plugin.json is not valid JSON"
+  m_err=$(python3 -c "
+import json, os, re
+d = json.load(open('$manifest'))
+allowed = {'\$schema','name','displayName','version','description','logo','suggestedPrompts','skills','disabled','author','homepage','repository','license','keywords','extensions'}
 errs = []
-if d.get('name') != '$plugin_name':
-    errs.append(f\"name '{d.get('name')}' != '$plugin_name'\")
-if d.get('version') != '$plugin_version':
-    errs.append(f\"version '{d.get('version')}' != '$plugin_version'\")
+extra = set(d.keys()) - allowed
+if extra: errs.append('unexpected keys: ' + ','.join(sorted(extra)))
+if not re.match(r'^[a-z0-9]+(-[a-z0-9]+)*$', str(d.get('name',''))): errs.append('invalid name')
+if d.get('version') != '0.4.0': errs.append(f\"version '{d.get('version')}' != '0.4.0'\")
 sp = d.get('suggestedPrompts')
-if sp is not None and (not isinstance(sp, list) or len(sp) > 3):
-    errs.append('suggestedPrompts must be a list of <= 3 items')
+if not isinstance(sp, list) or len(sp) > 3: errs.append('suggestedPrompts must be <= 3 items')
 logo = d.get('logo')
-if logo and not os.path.isfile(os.path.join('$root', logo)):
-    errs.append(f'logo file missing: {logo}')
+if not logo or not os.path.isfile(os.path.join('$root', logo)): errs.append(f'missing logo: {logo}')
 print('; '.join(errs))
 " 2>/dev/null || echo "validation error")
-[ -z "$agy_check" ] || err ".antigravity-plugin/plugin.json: $agy_check"
+  [ -z "$m_err" ] || err "plugin.json: $m_err"
+fi
 
-# 2. Every skill has valid frontmatter, matching folder name, and body <= 24,000 bytes.
+# 3. Every skill has valid frontmatter, matching folder name, and body <= 24,000 bytes.
 for dir in "$root"/skills/*/; do
   name=$(basename "$dir")
   file="$dir/SKILL.md"
@@ -55,27 +52,27 @@ for dir in "$root"/skills/*/; do
   body_bytes=$(awk 'BEGIN{sep=0} /^---$/{sep++; next} sep>=2{print}' "$file" | wc -c | tr -d ' ')
   [ "$body_bytes" -le 24000 ] || err "$name: SKILL.md body ($body_bytes bytes) exceeds 24000 byte ceiling"
 
-  # 3. Shared conventions copy is in sync.
+  # Shared conventions copy is in sync.
   cmp -s "$root/shared/conventions.md" "$dir/references/conventions.md" \
     || err "$name: references/conventions.md is out of sync (run scripts/sync-shared.sh)"
 
-  # 4. Every file a skill points to exists.
+  # Every file a skill points to exists and scripts are executable.
   for ref in $(grep -oE '(templates|references)/[a-z0-9_.-]+\.md' "$file" | sort -u); do
     [ -f "$dir/$ref" ] || err "$name: SKILL.md mentions $ref, which does not exist"
   done
-  for ref in $(grep -oE 'scripts/[a-z0-9_.-]+\.sh' "$file" | sort -u); do
+  for ref in $(grep -oE 'scripts/[a-z0-9_.-]+\.(sh|mjs)' "$file" | sort -u); do
     [ -f "$dir/$ref" ] || err "$name: SKILL.md mentions $ref, which does not exist"
     [ -x "$dir/$ref" ] || err "$name: $ref is not executable"
   done
 done
 
-# 5. The pipeline has exactly the expected skills.
-expected="audit implement land plan review run spec verify write-tests"
+# 4. Exact expected skill roster (11 skills).
+expected="audit doctor graph implement land plan review run spec verify write-tests"
 actual=$(ls "$root/skills" | sort | tr '\n' ' ' | sed 's/ $//')
 [ "$actual" = "$expected" ] || err "skills folder has '$actual', expected '$expected'"
 
-# 6. Native Antigravity subagents exist and have valid frontmatter & tool names.
-for req_agent in engineering-manager code-reviewer; do
+# 5. Native Antigravity subagents (5 required) & documented tool names only.
+for req_agent in astack-lead code-reviewer engineering-manager test-writer worker; do
   [ -f "$root/agents/$req_agent.md" ] || err "missing agents/$req_agent.md"
 done
 for agent_file in "$root"/agents/*.md; do
@@ -106,11 +103,99 @@ for agent_file in "$root"/agents/*.md; do
   [ -z "$bad_tools" ] || err "agents/$aname.md: invalid tool(s): $bad_tools"
 done
 
-# 7. Shell scripts parse.
+# 6. Modular rules validate.
+for req_rule in astack-core astack-record astack-testing astack-security; do
+  [ -f "$root/rules/$req_rule.md" ] || err "missing rules/$req_rule.md"
+done
+for rfile in "$root"/rules/astack-*.md; do
+  [ -f "$rfile" ] || continue
+  rname=$(basename "$rfile")
+  [ "$(head -n1 "$rfile")" = "---" ] || { err "rules/$rname: must start with frontmatter"; continue; }
+  rfm=$(awk 'NR==1{next} /^---$/{exit} {print}' "$rfile")
+  trig=$(printf '%s\n' "$rfm" | sed -n 's/^trigger: *//p')
+  case "$trig" in
+    always_on|manual) ;;
+    glob)
+      globs=$(printf '%s\n' "$rfm" | sed -n 's/^globs: *//p')
+      [ -n "$globs" ] || err "rules/$rname: glob trigger requires globs string"
+      ;;
+    model_decision)
+      rdesc=$(printf '%s\n' "$rfm" | sed -n 's/^description: *//p')
+      [ -n "$rdesc" ] || err "rules/$rname: model_decision trigger requires description"
+      ;;
+    *) err "rules/$rname: invalid trigger '$trig'" ;;
+  esac
+done
+
+# 7. Validate hooks.json, mcp_config.json, and assets/board.html.
+[ -f "$root/hooks.json" ] || err "missing hooks.json"
+if [ -f "$root/hooks.json" ]; then
+  h_err=$(python3 -c "
+import json, os
+h = json.load(open('$root/hooks.json'))
+errs = []
+for gname, g in h.items():
+    for ev in ('SessionStart','PreInvocation','PostInvocation','Stop'):
+        if ev in g and not isinstance(g[ev], list): errs.append(f'{gname}.{ev} must be list')
+        for item in g.get(ev, []):
+            cmd = item.get('command','')
+            for tok in cmd.split():
+                if tok.startswith('./scripts/') and not os.access(os.path.join('$root', tok[2:]), os.X_OK):
+                    errs.append(f'unexecutable hook script: {tok}')
+    for ev in ('PreToolUse','PostToolUse'):
+        for m in g.get(ev, []):
+            if 'matcher' not in m or not isinstance(m.get('hooks'), list): errs.append(f'{gname}.{ev} missing matcher/hooks')
+            for item in m.get('hooks', []):
+                cmd = item.get('command','')
+                for tok in cmd.split():
+                    if tok.startswith('./scripts/') and not os.access(os.path.join('$root', tok[2:]), os.X_OK):
+                        errs.append(f'unexecutable hook script: {tok}')
+print('; '.join(errs))
+" 2>/dev/null || echo "hooks.json parse error")
+  [ -z "$h_err" ] || err "hooks.json: $h_err"
+fi
+
+[ -f "$root/mcp_config.json" ] || err "missing mcp_config.json"
+[ -f "$root/assets/board.html" ] || err "missing assets/board.html"
+if [ -f "$root/mcp_config.json" ]; then
+  mcp_err=$(python3 -c "
+import json, os
+m = json.load(open('$root/mcp_config.json'))
+errs = []
+servers = m.get('mcpServers') or {}
+if 'state' not in servers: errs.append('missing mcpServers.state')
+for sname, s in servers.items():
+    env = s.get('env') or {}
+    for bad in ('PLUGIN_ROOT','PLUGIN_DATA'):
+        if bad in env: errs.append(f'{sname}.env duplicates {bad}')
+    for a in s.get('args', []):
+        if '\${PLUGIN_ROOT}/' in a:
+            rel = a.split('\${PLUGIN_ROOT}/', 1)[1]
+            p = os.path.join('$root', rel)
+            if not os.access(p, os.X_OK): errs.append(f'unexecutable MCP script: {rel}')
+print('; '.join(errs))
+" 2>/dev/null || echo "mcp_config.json parse error")
+  [ -z "$mcp_err" ] || err "mcp_config.json: $mcp_err"
+fi
+
+# 8. Syntax-check all shell and Node scripts, then run automated plugin test suite.
 for s in "$root"/scripts/*.sh "$root"/skills/*/scripts/*.sh; do
   [ -f "$s" ] || continue
   bash -n "$s" || err "$s has a syntax error"
 done
+
+if command -v node >/dev/null 2>&1; then
+  for m in "$root"/scripts/*.mjs "$root"/skills/*/scripts/*.mjs; do
+    [ -f "$m" ] || continue
+    [ -x "$m" ] || err "$m is not executable"
+    node --check "$m" || err "$m has a syntax error"
+  done
+  if [ "$fail" -eq 0 ]; then
+    node "$root/scripts/test-plugin.mjs" || err "scripts/test-plugin.mjs failed"
+  fi
+else
+  err "node is required for .mjs validation and scripts/test-plugin.mjs"
+fi
 
 if [ "$fail" -eq 0 ]; then echo "PASS all checks"; fi
 exit "$fail"

@@ -1,26 +1,22 @@
 #!/usr/bin/env bash
-# Install Astack skills (and Antigravity subagents) standalone.
+# Install Astack skills, subagents, and rules for Google Antigravity.
 #
-#   scripts/install.sh --tool antigravity              # ~/.gemini/config/{skills,agents}
-#   scripts/install.sh --tool antigravity --project .  # ./.agents/{skills,agents}
-#   scripts/install.sh --tool gemini                   # ~/.gemini/skills
-#   scripts/install.sh --tool gemini --project .       # ./.gemini/skills
-#   scripts/install.sh --tool claude                   # ~/.claude/skills
-#   scripts/install.sh --tool opencode                 # ~/.config/opencode/skills
-#   scripts/install.sh --tool claude --project .       # ./.claude/skills
-#   add --force to replace skills/agents that are already installed
+#   scripts/install.sh                  # ~/.gemini/config/{skills,agents,rules}
+#   scripts/install.sh --project .      # ./.agents/{skills,agents,rules}
+#   add --force to replace files that are already installed
+#
+# For full plugin install including lifecycle hooks and MCP server, run:
+#   agy plugin install https://github.com/nmajestic/skills
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-tool=""
 project=""
 force=0
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --tool) tool="${2:-}"; shift 2 ;;
     --project) project="${2:-}"; shift 2 ;;
     --force) force=1; shift ;;
     -h|--help) usage ;;
@@ -28,43 +24,34 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-agents_dest=""
-case "$tool" in
-  antigravity)
-    if [ -n "$project" ]; then
-      dest="$project/.agents/skills"
-      agents_dest="$project/.agents/agents"
-    else
-      dest="$HOME/.gemini/config/skills"
-      agents_dest="$HOME/.gemini/config/agents"
-    fi
-    ;;
-  gemini)
-    if [ -n "$project" ]; then dest="$project/.gemini/skills"; else dest="$HOME/.gemini/skills"; fi ;;
-  claude)
-    if [ -n "$project" ]; then dest="$project/.claude/skills"; else dest="$HOME/.claude/skills"; fi ;;
-  opencode)
-    if [ -n "$project" ]; then dest="$project/.opencode/skills"; else dest="$HOME/.config/opencode/skills"; fi ;;
-  *) usage ;;
-esac
+if [ -n "$project" ]; then
+  base_dest="$project/.agents"
+else
+  base_dest="$HOME/.gemini/config"
+fi
 
-mkdir -p "$dest"
-[ -n "$agents_dest" ] && mkdir -p "$agents_dest"
+skills_dest="$base_dest/skills"
+agents_dest="$base_dest/agents"
+rules_dest="$base_dest/rules"
 
-# Refuse to overwrite anything unless --force is given.
+mkdir -p "$skills_dest" "$agents_dest" "$rules_dest"
+
 if [ "$force" -eq 0 ]; then
   clashes=""
   for skill in "$root"/skills/*/; do
     name=$(basename "$skill")
-    [ -e "$dest/$name" ] && clashes="$clashes skills/$name"
+    [ -e "$skills_dest/$name" ] && clashes="$clashes skills/$name"
   done
-  if [ -n "$agents_dest" ] && [ -d "$root/agents" ]; then
-    for agent in "$root"/agents/*.md; do
-      [ -f "$agent" ] || continue
-      aname=$(basename "$agent")
-      [ -e "$agents_dest/$aname" ] && clashes="$clashes agents/$aname"
-    done
-  fi
+  for agent in "$root"/agents/*.md; do
+    [ -f "$agent" ] || continue
+    aname=$(basename "$agent")
+    [ -e "$agents_dest/$aname" ] && clashes="$clashes agents/$aname"
+  done
+  for rule in "$root"/rules/astack-*.md; do
+    [ -f "$rule" ] || continue
+    rname=$(basename "$rule")
+    [ -e "$rules_dest/$rname" ] && clashes="$clashes rules/$rname"
+  done
   if [ -n "$clashes" ]; then
     echo "Already installed:$clashes"
     echo "Re-run with --force to replace them."
@@ -74,18 +61,23 @@ fi
 
 for skill in "$root"/skills/*/; do
   name=$(basename "$skill")
-  rm -rf "${dest:?}/$name"
-  cp -R "$skill" "$dest/$name"
-  echo "installed $name -> $dest/$name"
+  rm -rf "${skills_dest:?}/$name"
+  cp -R "$skill" "$skills_dest/$name"
+  echo "installed skill $name -> $skills_dest/$name"
 done
 
-if [ -n "$agents_dest" ] && [ -d "$root/agents" ]; then
-  for agent in "$root"/agents/*.md; do
-    [ -f "$agent" ] || continue
-    aname=$(basename "$agent")
-    cp "$agent" "$agents_dest/$aname"
-    echo "installed agent $aname -> $agents_dest/$aname"
-  done
-fi
+for agent in "$root"/agents/*.md; do
+  [ -f "$agent" ] || continue
+  aname=$(basename "$agent")
+  cp "$agent" "$agents_dest/$aname"
+  echo "installed agent $aname -> $agents_dest/$aname"
+done
 
-echo "Done. Start a run with the run skill."
+for rule in "$root"/rules/astack-*.md; do
+  [ -f "$rule" ] || continue
+  rname=$(basename "$rule")
+  cp "$rule" "$rules_dest/$rname"
+  echo "installed rule $rname -> $rules_dest/$rname"
+done
+
+echo "Done. Note: use 'agy plugin install https://github.com/nmajestic/skills' to also activate hooks.json and mcp_config.json."
