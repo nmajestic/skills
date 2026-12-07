@@ -1,6 +1,6 @@
 # Astack
 
-**Autonomous Stack** — spec-driven engineering skills for Claude Code and OpenCode, from idea to merged pull request.
+**Autonomous Stack** — spec-driven engineering skills for Google Antigravity, Gemini CLI, Claude Code, and OpenCode, from idea to merged pull request.
 
 Astack runs changes through seven delivery stages (`spec` through `land`) orchestrated by `run`, routes approvals and pull request reviews through a fresh-context Engineering Manager (EM) subagent, separates deterministic shell checks from code review judgment, and includes a standalone `audit` skill for codebase analysis.
 
@@ -8,34 +8,49 @@ Astack runs changes through seven delivery stages (`spec` through `land`) orches
 
 **Prerequisites:** `git`, plus the GitHub CLI (`gh`) authenticated for `land` and issue creation.
 
-### Install as a Claude Code plugin
+### Install in Google Antigravity (App, CLI, IDE, and Remote Agents)
 
-```text
-/plugin marketplace add nmajestic/skills
-/plugin install astack@nmajestic
+Install directly as an Antigravity plugin (bundles all 9 skills plus native `engineering-manager` and `code-reviewer` subagents):
+
+```bash
+agy plugin install https://github.com/nmajestic/skills
 ```
 
-Plugin skills are namespaced under `astack:` (for example `/astack:run`, `/astack:audit`).
-
-### Install as standalone skills (Claude Code or OpenCode)
+Or install into a repository's `.agents/` directory (automatically discovered by local sessions and Antigravity Remote Agents) or your global Antigravity profile:
 
 ```bash
 git clone https://github.com/nmajestic/skills
 cd skills
 
-scripts/install.sh --tool claude                      # ~/.claude/skills
-scripts/install.sh --tool opencode                    # ~/.config/opencode/skills
-scripts/install.sh --tool claude --project ~/code/app # project-local install
+scripts/install.sh --tool antigravity                    # ~/.gemini/config/{skills,agents}
+scripts/install.sh --tool antigravity --project ~/app    # ~/app/.agents/{skills,agents}
 ```
 
-OpenCode also reads `~/.claude/skills`, so a Claude install covers both tools. Standalone installs use plain skill names (`run`, `spec`, `audit`, and so on).
+### Install in Gemini CLI, Claude Code, or OpenCode
+
+```bash
+# Gemini CLI
+scripts/install.sh --tool gemini                         # ~/.gemini/skills
+scripts/install.sh --tool gemini --project ~/app         # ~/app/.gemini/skills
+
+# Claude Code plugin
+# /plugin marketplace add nmajestic/skills
+# /plugin install astack@nmajestic
+
+# Standalone skills (Claude Code or OpenCode)
+scripts/install.sh --tool claude                         # ~/.claude/skills
+scripts/install.sh --tool opencode                       # ~/.config/opencode/skills
+scripts/install.sh --tool claude --project ~/app         # ~/app/.claude/skills
+```
+
+OpenCode also reads `~/.claude/skills`, so a Claude install covers both tools.
 
 ### Core commands
 
-Start an end-to-end delivery run:
+Start an end-to-end delivery run (use `/run` in Antigravity/Gemini CLI or `/astack:run` in Claude Code):
 
 ```text
-/astack:run add a --json flag to the export command
+/run add a --json flag to the export command
 ```
 
 Manage an active run:
@@ -46,10 +61,10 @@ Manage an active run:
 Run a codebase or module audit (read-only by default):
 
 ```text
-/astack:audit [path] [--focus all|security|bugs|perf|deps|tests]
+/audit [path] [--focus all|security|bugs|perf|deps|tests]
 ```
 
-Every stage also works standalone (for example `/astack:review` or `/astack:verify` on an existing branch). In OpenCode, invoke by name (e.g. `"use the run skill to ..."`).
+Every stage also works standalone (for example `/review` or `/verify` on an existing branch). In OpenCode, invoke by name (e.g. `"use the run skill to ..."`).
 
 ## Pipeline overview
 
@@ -115,9 +130,20 @@ Instead of pausing for manual approval at intermediate checkpoints, Astack spawn
 - Reviews on self-authored PRs are posted via `gh pr comment` (never `gh pr review --approve`/`--request-changes`).
 - Execution stops for the human operator on `EM ESCALATE` or unfixable environment blockers (`missing-tool:<name>`, missing auth/permissions, or branch-protection merge blocks).
 
+### Native Antigravity subagents & tier mapping
+
+Astack bundles two read-only custom subagents in `agents/` configured with `model: pro`, `tools: [read_file, send_message]`, `inheritMcp: false`, and `inheritCustomizations: false` so gates and reviews boot with clean context and no unused MCP tools:
+
+| Role / Subagent | Tier | Access | Used for |
+|---|---|---|---|
+| `engineering-manager` | `pro` | Read-only | Spec/plan/fork approvals, frozen-test gates, audit triage, PR review |
+| `code-reviewer` | `pro` | Read-only | Consolidated 8-lens `review` and `audit` passes |
+| `research` (built-in) | `flash` | Read-only | Optional repo exploration on `M`/`L` runs |
+| `self` (built-in) | `inherit` | Workspace `inherit` | `write-tests` and `implement` workers (`implement` isolates parallel waves via `worktree.sh`) |
+
 ## Codebase auditing (`audit`)
 
-`/astack:audit [path] [--focus all|security|bugs|perf|deps|tests]` runs a three-step read-only audit without editing repository files or creating commits:
+`/audit [path] [--focus all|security|bugs|perf|deps|tests]` runs a three-step read-only audit without editing repository files or creating commits:
 
 1. **Deterministic pre-scan (`audit-scan.sh`):** Computes scale (`S`/`M`/`L`), maps git churn hotspots, largest files, trust-boundary files, and untested directories, and runs dependency CVE tools (`npm`/`pnpm`/`cargo`/`pip-audit`/`govulncheck`/`bundle-audit`), redacted secret detection (`[REDACTED SECRET MATCH]`), and focus-filtered code sink scans.
 2. **Bounded fresh-context auditors:** Dispatches 1 (`S` or single `--focus`), 2 (`M`), or 3 (`L`) auditors constrained by file budget (`S` ≤8, `M` ≤15, `L` ≤25 files) and `skills/audit/references/rubric.md`. Each finding requires a concrete reproduction or impact at a verified `file:line`.
@@ -173,7 +199,10 @@ Committed artifacts stay minimal inside the branch under `.record/`, while per-r
 ## Repo layout & contributing
 
 ```text
-.claude-plugin/        plugin and marketplace manifests (version kept identical)
+.antigravity-plugin/   Antigravity plugin manifest (version kept identical)
+.claude-plugin/        Claude Code plugin and marketplace manifests
+agents/                custom Antigravity subagents (engineering-manager, code-reviewer)
+assets/                plugin logo asset (logo.svg)
 skills/<name>/         SKILL.md, references/, scripts/
 shared/conventions.md  shared rules for all skills (source of truth)
 scripts/               sync-shared.sh, check.sh, install.sh

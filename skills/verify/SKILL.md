@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Astack stage 5. Run all automated checks in parallel via a single deterministic runner (tests with flaky retry, lint with warnings-as-errors, format, type-check, build, audit, and pipeline rule checks) without modifying code. Use after implement or to verify a branch.
+description: Runs tests (with flaky retry), lint, format, type-check, build, audit, and rule checks in parallel via run-checks.sh without modifying code. Use after implement or to check a branch. Don't use for subjective code review (use review).
 license: MIT
 ---
 

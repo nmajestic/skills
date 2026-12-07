@@ -1,0 +1,32 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "astack",
+  "displayName": "Astack",
+  "version": "0.3.0",
+  "description": "Spec-driven engineering pipeline with autonomous Engineering Manager approvals, PR review, merge, and codebase auditing.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Use /run to build or fix a change from spec through merged PR",
+    "Use /audit to inspect this codebase for security, bug, and reliability issues",
+    "Use /review to review the current branch diff across 8 engineering lenses"
+  ],
+  "author": {
+    "name": "Nicholas Majestic"
+  },
+  "homepage": "https://github.com/nmajestic/skills",
+  "repository": "https://github.com/nmajestic/skills",
+  "license": "MIT",
+  "keywords": [
+    "astack",
+    "autonomous-stack",
+    "pipeline",
+    "spec",
+    "planning",
+    "testing",
+    "code-review",
+    "pull-request",
+    "engineering-manager",
+    "audit",
+    "subagents"
+  ]
+}
