@@ -1,90 +1,41 @@
-# Specflow conventions
+# Astack (Autonomous Stack) conventions
+Source: `shared/conventions.md` (synced to `skills/*/references/conventions.md`).
+**Load once:** Pipeline reads once; stages skip re-read if loaded. Standalone reads first.
 
-Source of truth: `shared/conventions.md` (synced to `skills/*/references/conventions.md` for standalone installs).
+## Pipeline & scale
+Stages: `spec` → `plan` → `write-tests` → `implement` → `verify` → `review` → `land` (PR+CI+EM review+merge; EM reject loops to `implement`→`verify`→`land`).
+- **S** (≤2 files & ≤3 ACs, or docs-only): 0 explorers, direct branch, 1 reviewer.
+- **M** (3–6 files or 4–6 ACs): 0–1 fast explorer, worktrees for ≥2 tasks, 2 reviewers.
+- **L** (7+ files or 7+ ACs): max 2 fast explorers, max 4 parallel worktrees, 3 reviewers.
+- Standalone audit: `audit` (read-only codebase scan + EM triage; hands work items to `run` or issues).
 
-**Load once:** Standalone runs read this file first. Pipeline runs read it **once** at start; stage skills skip re-reading it if already in context.
+## Paths & scripts
+- `.record/NNNN-<slug>/`: `spec.md`, `plan.md`, `status.md` (`NNNN` = max across local/remote refs + 1, start `0001`).
+- `<git-common-dir>/astack/`: uncommitted `active`, `runs/NNNN.md` (live status, frozen tests, commits/verify/review/EM logs; copied to `status.md` before push/cancel), `drafts/`, `tmp/NNNN/`, `logs/NNNN/`.
+- Bundled scripts: `<skill-dir>/scripts/<name>.sh` (run from target repo root).
 
-## Stages
+## Engineering Manager (EM) Gate
+Replaces ALL human approvals (specs, open questions, design forks, plans, revisions, test budgets/edits, review `ATTENTION`, PR sign-off).
+- Spawn **fresh-context subagent** as EM (prefer distinct/strong reasoning model if supported; Claude Code `Agent`/`Task`, OpenCode `task`). NEVER self-approve in caller context.
+- Pass ONLY file paths + specific decision/diff (zero chat history/excuses).
+- Persona: pragmatic, skeptical EM; enforces correctness, spec fidelity, minimal scope, test integrity (rejects test weakening hiding bugs); approves clean work fast, rejects defects with exact fixes.
+- EM returns ONLY:
+  - `EM APPROVE[ <≤15w note/pick>]`
+  - `EM REJECT <numbered actionable items w/ section or file:line>`
+  - `EM ESCALATE <hard blocker requiring human>`
+- Cap **3 EM rounds**/gate. On 3rd reject or loop safeguard (3 consecutive verify/review/CI fails, or `stuck`), ask EM once for directive (`re-plan`, `fix`, `ESCALATE`). Stop for human ONLY on `EM ESCALATE` or env blockers (`missing-tool:<name>`, missing auth, branch-protection merge block).
 
-`spec` (approval) → `plan` (approval + design forks) → `write-tests` → `implement` → `verify` → `review` → `open-pr`.
-Orchestrated by `run-pipeline`. Every change runs all 7 stages; **Run Scale** controls fan-out and depth.
+## Token & subagent rules
+- Cap parallel subagents at **4** (8 only on `L` >4 modules). Light model for explorers/CI watch/trivial fixes; primary for `plan`, `implement`, `review`, EM.
+- Pass paths/line ranges only (never whole files). Instruct subagents: *"Return ONLY the receipt. No prose."*
+- Thin orchestrator reads receipts + `runs/NNNN.md` only. Max **3 distinct hypotheses** per failure (no repeats) → `BLOCKED plan-mismatch|spec-gap|stuck`.
 
-## Run scale
-
-Inferred in `spec`, confirmed in `plan`:
-
-| Scale | Criteria | Exploration / Workers / Review |
-|---|---|---|
-| `S` | ≤2 code files and ≤3 ACs (or `docs`-only) | 1–2 explorers; direct branch for 1-task waves; bundled/applicable review |
-| `M` | 3–6 code files or 4–6 ACs | 3–4 explorers; worktrees for multi-task waves; parallel applicable personas |
-| `L` | 7+ code files or 7+ ACs | Up to 8 explorers, 8 workers, full 8-persona panel |
-
-## Paths & skill scripts
-
-Committed record: `.record/NNNN-<slug>/` (`spec.md`, `plan.md`, `tests.md`, `implementation.md`, `verify.md`, `review.md`, `review/round-N/`, `pr.md`, `status.md`).
-
-- `NNNN`: 4-digit monotonic number, one above the highest in `.record/` across all local and remote refs (`git for-each-ref --format='%(refname)' | xargs -I{} git ls-tree --name-only {} .record/ 2>/dev/null`). Start at `0001`.
-- `<slug>`: short kebab-case name (e.g. `checkout-flow`).
-
-Uncommitted local state: `<git-common-dir>/specflow/` (`git rev-parse --git-common-dir`, safe inside worktrees). Stores `active`, `drafts/`, `tmp/NNNN/`, `notes/NNNN/`, `logs/NNNN/`. Never committed; needs no `.gitignore` entry.
-
-Bundled scripts: referenced as `<skill-dir>/scripts/<name>.sh`, where `<skill-dir>` is the directory containing the active skill's `SKILL.md` (`${CLAUDE_SKILL_DIR}` in Claude Code, or the skill folder path in OpenCode). Always run them from the target repo's working directory.
-
-## Modes
-
-- **Pipeline:** invoked by `run-pipeline`; return receipt to it.
-- **Standalone:** invoked directly; perform one stage, report, stop.
-- Missing or unapproved prerequisite → stop and name the stage to run first.
-
-## Subagents & token discipline
-
-- **Parallel cap:** max **8 concurrent** subagents (Claude Code: `Agent`/`Task`; OpenCode: `task`). Issue parallel calls in one message; queue overflow.
-- **Right-size:** never spawn N subagents when 1 suffices (scale to repo/diff size; run independent shell checks concurrently in one script/runner).
-- **Minimal prompts:** pass file paths, section names, line ranges, or pre-computed diff paths (never paste whole files), exact output path, and exact receipt format. Instruct every subagent: *"Return ONLY the receipt line(s). No prose."*
-- **Model tiering (where supported):** use a fast/lightweight model for mechanical jobs (repo scan, stubbing, CI watch); use the primary reasoning model for `plan`, `implement`, `review` personas, and verifier.
-- **Thin orchestrator:** read receipts and `status.md` only—never source code, diffs, or full logs unless routing a failure that requires it.
-- **Just-in-time loading:** read templates and secondary `references/*.md` only right before using them.
-- **Bounded debugging:** max **3 distinct diagnostic hypotheses** per failure (logged in `<git-common-dir>/specflow/notes/NNNN/<task>.md`). Never repeat a failed attempt. After 3 failed hypotheses without progress, stop and return `BLOCKED plan-mismatch`, `spec-gap`, or `stuck`.
-
-## Receipts & status words
-
-Format: `<id> <STATUS>[ <≤10-word detail>]` (omit detail if empty).
-Examples: `T3 DONE 4f2a9c1` · `T5 BLOCKED plan-mismatch: total() returns Option` · `lint FAIL 3 warnings` · `attacker CLEAR`
-
-| Word | Meaning |
-|---|---|
-| `PASS` / `FAIL` | Check or gate passed / failed |
-| `DONE` | Task or stage completed and committed |
-| `BLOCKED` | Needs user decision, plan/spec revision, missing tool, or escalation |
-| `CLEAR` / `FINDINGS` | Reviewer found nothing / found issues |
-| `FLAKY` | Test both passed and failed on same code (counts as `FAIL`) |
-| `CONFLICT` | Commit collided on merge |
-| `SKIPPED` | Not applicable (allowed only with explicit reason from `plan.md` or `review` routing) |
-| `ATTENTION` | Review item questioning a user-approved decision |
-| `WAITING` | Stopped for user input; detail states why |
-
-`status.md` states: `PENDING`, `RUNNING`, `WAITING`, `PASS`, `FAIL`, `BLOCKED`, `DONE`, `CANCELLED`.
-Standard `BLOCKED` reasons: `plan-mismatch`, `spec-gap`, `needs-test-change`, `needs-file:<path>`, `missing-tool:<name>`, `merge-conflict`, `stuck`.
-
-## Waiting for the user
-
-For any approval, design fork, test change, `ATTENTION`, `BLOCKED`, or loop safeguard:
-1. Pipeline mode: set `status.md` to `WAITING` with a one-line reason.
-2. Present the decision concisely in chat with options and a recommended default where applicable.
-3. Stop until the user replies.
-
-## Change types
-
-| Type | Use for | New tests |
-|---|---|---|
-| `feat` | New behavior | 1 per AC (+ `test` edge cases) |
-| `fix` | Bug fix | Regression test failing before fix |
-| `refactor` / `chore` / `docs` | Behavior-preserving / tooling / docs | May be 0 (existing suite baseline) |
+## Receipts & change types
+Format: `<id> <STATUS>[ <≤10w detail>]`. Words: `PASS`, `FAIL`, `DONE`, `BLOCKED`, `CLEAR`, `FINDINGS`, `FLAKY`, `CONFLICT`, `SKIPPED`, `EM APPROVE`, `EM REJECT`, `EM ESCALATE`.
+`BLOCKED`: `plan-mismatch`, `spec-gap`, `needs-test-change`, `needs-file:<path>`, `missing-tool:<name>`, `merge-conflict`, `merge-blocked`, `stuck`.
+Types: `feat` (1 test/AC + `test` edges), `fix` (failing repro test), `refactor|chore|docs` (0 new tests; baseline pass).
 
 ## Git, tools & safety
-
-- **Branch:** `<type>/<slug>` from latest default branch. Never dirty or commit to the default branch. One active run per repo (`<git-common-dir>/specflow/active`).
-- **Commits:** Conventional Commits (`feat(cart): check empty cart [T3]`, `fix(cart): handle null [F2]`, `chore(record): <what> [NNNN]`). 1 commit per task. Piggyback `status.md` updates onto stage record commits when convenient.
-- **PR safety:** never merge a PR; never force-push shared branches (`--force-with-lease` on run branch after rebase only); never push extra commits after CI passes on an open PR.
-- **Tools:** derive real commands from manifests, scripts, and CI config—never guess. Lint warnings are errors. Missing required tool → `BLOCKED missing-tool:<name>`, never skipped.
-- **Safety:** never read `.env`, credentials, private keys, or secret stores; never write secrets or PII to `.record/`; never run `git clean` or delete files outside scope; follow repo instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) unless they conflict with an approved spec/plan (if so, ask user).
+- Branch `<type>/<slug>` from latest default; never commit to default; 1 active run/repo. Conventional Commits (`feat(s): m [T1]`, `fix(s): m [F1]`, `chore(record): m [NNNN]`).
+- Merge PR ONLY after `verify PASS`, `review PASS`, CI green, and `EM APPROVE` on PR HEAD. `--force-with-lease` on run branch post-rebase only.
+- Derive real commands from repo/CI (lint warnings fail). Never read `.env`/keys/secrets or commit secrets/PII. Follow `AGENTS.md`/`CLAUDE.md` (conflicts → EM decides).

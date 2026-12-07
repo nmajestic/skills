@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deterministic git worktree manager for Specflow implement stage.
+# Deterministic git worktree manager for Astack implement stage.
 # Creates worktrees sequentially (avoiding git lock races), links read-only
 # dependency dirs when safe, and cleans up branches + worktrees cleanly.
 #
@@ -24,9 +24,9 @@ repo_root="$(dirname "$common_abs")"
 repo_name="$(basename "$repo_root")"
 parent_dir="$(dirname "$repo_root")"
 
-wt_base="$parent_dir/${repo_name}.specflow-wt/$run_id"
+wt_base="$parent_dir/${repo_name}.astack-wt/$run_id"
 if ! mkdir -p "$wt_base" 2>/dev/null; then
-  wt_base="${TMPDIR:-/tmp}/specflow-wt/${repo_name}/$run_id"
+  wt_base="${TMPDIR:-/tmp}/astack-wt/${repo_name}/$run_id"
   mkdir -p "$wt_base"
 fi
 
@@ -44,7 +44,7 @@ case "$cmd" in
     done
 
     wt_path="$wt_base/$task_id"
-    branch="specflow-wt/$run_id/$task_id"
+    branch="astack-wt/$run_id/$task_id"
 
     # Remove stale worktree/branch for same task if left from an interrupted run
     if [ -d "$wt_path" ]; then
@@ -79,7 +79,7 @@ case "$cmd" in
     task_id="${3:-}"
     if [ -n "$task_id" ]; then
       wt_path="$wt_base/$task_id"
-      branch="specflow-wt/$run_id/$task_id"
+      branch="astack-wt/$run_id/$task_id"
       if [ -d "$wt_path" ]; then
         git worktree remove --force "$wt_path" >/dev/null 2>&1 || rm -rf "$wt_path"
       fi
@@ -92,7 +92,7 @@ case "$cmd" in
         done
         rmdir "$wt_base" 2>/dev/null || true
       fi
-      for b in $(git for-each-ref --format='%(refname:short)' "refs/heads/specflow-wt/$run_id/"); do
+      for b in $(git for-each-ref --format='%(refname:short)' "refs/heads/astack-wt/$run_id/"); do
         git branch -D "$b" >/dev/null 2>&1 || true
       done
     fi
@@ -101,7 +101,7 @@ case "$cmd" in
     ;;
 
   list)
-    git worktree list --porcelain | awk -v pat="specflow-wt/$run_id/" '
+    git worktree list --porcelain | awk -v pat="astack-wt/$run_id/" '
       /^worktree / { wt=$2 }
       /^branch / { if (index($2, pat)) print wt " " $2 }
     '

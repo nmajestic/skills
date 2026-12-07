@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Pre-compute the review diff once and emit compact routing stats so review
-# personas read a single diff file instead of running git diff 8 times.
+# Pre-compute the review diff once (stripping lockfiles/minified noise) and emit compact routing stats.
 #
 # Usage:
 #   prepare-diff.sh --run NNNN --round N [--from <ref>]
@@ -16,7 +15,7 @@ while [ $# -gt 0 ]; do
     --run) run_id="${2:-}"; shift 2 ;;
     --round) round="${2:-1}"; shift 2 ;;
     --from) from_ref="${2:-}"; shift 2 ;;
-    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "ERROR unknown flag: $1" >&2; exit 2 ;;
   esac
 done
@@ -24,7 +23,7 @@ done
 [ -n "$run_id" ] || { echo "ERROR --run is required" >&2; exit 2; }
 
 git_common="$(git rev-parse --git-common-dir 2>/dev/null || echo .git)"
-tmp_dir="$git_common/specflow/tmp/$run_id"
+tmp_dir="$git_common/astack/tmp/$run_id"
 mkdir -p "$tmp_dir"
 
 if [ -z "$from_ref" ]; then
@@ -44,7 +43,19 @@ head_sha="$(git rev-parse --short HEAD)"
 from_sha="$(git rev-parse --short "$from_ref")"
 diff_path="$tmp_dir/review-r${round}.diff"
 
-git diff "$from_ref"..HEAD -- . ':!.record' > "$diff_path"
+git diff "$from_ref"..HEAD -- . \
+  ':!.record' \
+  ':(exclude,glob)**/package-lock.json' \
+  ':(exclude,glob)**/pnpm-lock.yaml' \
+  ':(exclude,glob)**/yarn.lock' \
+  ':(exclude,glob)**/Cargo.lock' \
+  ':(exclude,glob)**/poetry.lock' \
+  ':(exclude,glob)**/uv.lock' \
+  ':(exclude,glob)**/go.sum' \
+  ':(exclude,glob)**/Gemfile.lock' \
+  ':(exclude,glob)**/*.min.js' \
+  ':(exclude,glob)**/*.min.css' \
+  ':(exclude,glob)**/*.map' > "$diff_path"
 diff_lines="$(wc -l < "$diff_path" | tr -d ' ')"
 
 changed="$(git diff --name-only "$from_ref"..HEAD -- . ':!.record')"
@@ -53,11 +64,16 @@ has_code=0
 has_tests=0
 has_docs=0
 has_deps=0
+skipped_lockfiles=0
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   file_count=$((file_count + 1))
   base="$(basename "$f")"
+  case "$base" in
+    package-lock.json|pnpm-lock.yaml|yarn.lock|Cargo.lock|poetry.lock|uv.lock|go.sum|Gemfile.lock|*.min.js|*.min.css|*.map)
+      skipped_lockfiles=$((skipped_lockfiles + 1)) ;;
+  esac
   case "$f" in
     *.md|*.mdx|*.txt|*.rst|docs/*|*/docs/*)
       has_docs=1 ;;
@@ -88,6 +104,6 @@ echo "DIFF_FILE=$diff_path"
 echo "RANGE=${from_sha}..${head_sha}"
 echo "FILES=$file_count"
 echo "DIFF_LINES=$diff_lines"
-echo "HAS_CODE=$has_code HAS_TESTS=$has_tests DOCS_ONLY=$docs_only HAS_DEPS=$has_deps"
+echo "HAS_CODE=$has_code HAS_TESTS=$has_tests DOCS_ONLY=$docs_only HAS_DEPS=$has_deps SKIPPED_LOCKFILES=$skipped_lockfiles"
 echo "CHANGED_FILES:"
 printf '%s\n' "$changed"
