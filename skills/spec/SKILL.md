@@ -1,53 +1,26 @@
 ---
 name: spec
-description: Specflow stage 1. Turn an idea, bug report, or issue into an approved, testable spec with Given/When/Then acceptance criteria in .record/NNNN-slug/spec.md. Use to start any change or spec a feature/fix.
+description: Astack stage 1. Turn an idea, bug report, or issue into an EM-approved, testable spec with Given/When/Then acceptance criteria in .record/NNNN-slug/spec.md. Use to start any change or spec a feature/fix.
 license: MIT
 ---
 
 # spec
-
-Define **what** changes and **why**—never **how** to build it. Every downstream stage checks against this spec.
-
-Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
-
-## Inputs
-
-- User idea, bug report, or request.
-- Optional: tracker issue (GitHub, Linear, etc.)—read it and record its URL.
-- Optional (pipeline): split outline from an earlier run (part 2+).
+Define **what** changes and **why**—never **how**. Standalone: read `references/conventions.md` first. Pipeline: skip if loaded.
 
 ## Steps
+1. **Classify:** verify clean default branch; pick `type` (`feat|fix|refactor|chore|docs`), `scale` (`S|M|L`), kebab-case `<slug>`, next `NNNN`.
+2. **Gather facts:** 0 explorers on `S`/`M`; max 1 fast read-only subagent (`≤8` lines) only if repo is huge/unfamiliar. No design work.
+3. **Draft spec:** write `<git-common-dir>/astack/drafts/NNNN-<slug>-spec.md` (`Status: draft`):
+   - Meta: `Run | Type | Scale | Issue | Status: draft`
+   - `## Problem` & `## Scope & Behavior` (exact repro + Expected/Actual if `fix`)
+   - `## Non-goals` (≥1 plausible exclusion) & `## Constraints`
+   - `## Acceptance criteria`: `AC-1:` concrete Given/When/Then observable results (0 vague words, 0 impl details; `fix` = repro regression AC; `refactor/chore/docs` = preserved behavior)
+   - `## Edge cases`: table `# | Case | Expected | test|no test` (`test` only where real bug hides)
+   - `## Split`: split into ordered PR parts if >10 ACs or unrelated features (keep part 1 here)
+   - `## Open questions`: genuine behavioral ambiguities + recommended defaults (empty if clear)
+4. **EM Approval Gate:** spawn fresh-context **Engineering Manager** subagent with ONLY draft path + `Open questions`. Revise on `EM REJECT` (max 3 rounds). Stop for user only on `EM ESCALATE`.
+5. **Commit on `EM APPROVE`:** apply EM answers, clear `Open questions`, set `Status: approved (EM)`. Create `<type>/<slug>` from latest default branch, move to `.record/NNNN-<slug>/spec.md`, commit `chore(record): approve spec [NNNN]`.
 
-1. **Preflight.** Verify clean working tree on the latest default branch (already done in pipeline mode).
-2. **Classify & size.** Pick change type (`feat`, `fix`, `refactor`, `chore`, `docs`), tentative **Run Scale** (`S`, `M`, `L`), kebab-case `<slug>`, and next `NNNN` across all local/remote refs.
-3. **Gather facts (minimal).** Read only facts that avoid asking unnecessary questions (app type, current behavior, bug repro). On `S` scope or clear context, do 1–2 targeted reads inline; otherwise dispatch 1 read-only subagent returning ≤8 fact lines. No design work.
-4. **Clarify.** Ask up to **5** behavioral questions together in one message, only where the answer changes observable behavior. Include a concrete recommended default for each so the user can reply `"defaults"`. Skip if unambiguous.
-5. **Draft spec.** Read `templates/spec.md` just-in-time and write the draft to `<git-common-dir>/specflow/drafts/NNNN-<slug>-spec.md` with `Status: draft` (keeps the default branch working tree completely clean if cancelled).
-6. **Size check.** If >10 ACs or unrelated features, propose ordered parts (each its own run/PR; part N+1 starts after part N merges). Record parts in `Split` and keep only part 1's criteria here.
-7. **Self-check** (below). Fix any failure before presenting.
-8. **Approve.** Show the spec and wait (Waiting rules). Revise until approved.
-9. **Commit on approval.** Create `<type>/<slug>` from latest default branch, move the approved spec (with `Status: approved`) to `.record/NNNN-<slug>/spec.md`, remove the draft file, and commit: `chore(record): approve spec [NNNN]`.
-
-## Acceptance criteria & edge cases
-
-- Number `AC-1`, `AC-2`, … as concrete **Given / When / Then** observable behaviors (e.g. `Given empty cart, when user checks out, then UI shows "Your cart is empty" and 0 orders are created`). Negative invariants ("must NOT …") are encouraged where risk exists.
-- `fix`: record exact reproduction steps + 1 AC stating the fixed behavior for that repro (becomes the regression test).
-- `refactor` / `chore` / `docs`: state preserved-behavior ACs (`Given existing suite, when run, then all tests pass unchanged`) plus specific at-risk behaviors.
-- **Edge cases:** list empty/invalid inputs, failures, limits. Tag each `test` or `no test`—use `test` only where a realistic bug could hide. `write-tests` covers only `test`-tagged cases.
-
-## Self-check
-
-- [ ] Every AC is Given/When/Then with concrete, observable values—zero vague terms ("gracefully", "fast", "clean").
-- [ ] Zero implementation details (files, functions, libraries) unless explicitly mandated by the user as a constraint.
-- [ ] `Non-goals` names ≥1 plausible thing intentionally excluded.
-- [ ] `Open questions` is empty.
-
-## Rules & done
-
-- Never advance while `Status: draft`. Never design implementation.
-- Standalone: stop after approval commit.
-- **Done:** user approved, `Open questions` empty, `Status: approved`, committed on `<type>/<slug>`.
-
-## Pipeline receipt
-
+## Done & receipt
+Standalone stops after approval commit.
 `spec DONE <type>/<slug> scale=<S|M|L>` · `spec BLOCKED <reason>`

@@ -1,62 +1,25 @@
 ---
 name: write-tests
-description: Specflow stage 3. Write a minimal, intentional set of failing tests directly from an approved spec's acceptance criteria before implementation, and commit them as frozen tests. Use after plan approval.
+description: Astack stage 3. Write a minimal, intentional set of failing tests directly from an approved spec's acceptance criteria before implementation, and commit them as frozen tests. Use after plan approval.
 license: MIT
 ---
 
 # write-tests
+Turn ACs into failing tests independent of the plan's implementation strategy. Standalone: read `references/conventions.md` first.
 
-Turn acceptance criteria into failing tests independent of the plan's implementation strategy, so a flawed plan cannot produce tests that agree with it.
-
-Standalone: read `references/conventions.md` first. Pipeline: skip if already loaded.
-
-## Strict input firewall
-
-Pass test-writer subagents ONLY:
-- `spec.md` (approved): ACs and `test`-tagged edge cases.
-- From `plan.md` (approved), **ONLY**: `Context` test conventions, `Interfaces`, `Coverage` test file paths, and `Commands` test command.
-- **NEVER** pass `plan.md`'s `Approach`, `Tasks`, or `Waves`.
-
-## Test quality rules
-
-- **1 test per AC** by default (2 only if AC contains two distinct behaviors). Edge cases ONLY if tagged `test` in `spec.md`.
-- **Budget:** `new tests ≤ count(ACs) + count(test edge cases)`. Exceeding requires user approval.
-- **Bug-first:** every test names the realistic bug it catches in `tests.md`; if none comes to mind, cut it.
-- **Behavior over internals:** assert through public interfaces; never test compiler/type guarantees or trivial getters/setters.
-- **No tautologies:** fake ONLY external boundaries (network, clock, external services)—never mock the code under test, and never assert only "no error".
-- **Deterministic:** no real network, no sleeps, fixed seeds/clocks.
-- **Separate files:** verify no frozen test file appears in any `plan.md` task's `Files` list (if it does, return `BLOCKED plan-mismatch: test file overlaps impl task`).
-
-By change type:
-- `feat`: full rules above.
-- `fix`: regression test matching `spec.md` reproduction steps and failing for that exact reason.
-- `refactor` / `chore` / `docs`: 0 new tests allowed if ACs only preserve existing behavior; run existing suite to record passing baseline. Add tests only for explicitly named uncovered at-risk ACs.
+## Strict input firewall & rules
+Pass test-writer subagents ONLY: `spec.md` (ACs + `test` edges) and from `plan.md` ONLY `Context` test conventions, `Interfaces`, `Coverage` test paths, `Commands` test cmd. **NEVER** pass `Approach`, `Tasks`, or `Waves`.
+- **Budget:** `1` test/AC (`2` only for two distinct behaviors); edge cases only if tagged `test`. Over-budget requires **EM approval**.
+- **Quality:** assert via public interfaces; name realistic bug caught; fake external boundaries only; deterministic; dedicated test files (overlap with impl `Files` → `BLOCKED plan-mismatch`).
+- `fix`: failing repro regression test. `refactor|chore|docs`: 0 new tests, baseline pass.
 
 ## Steps
+1. **Dispatch (fresh context):** **1** subagent (split up to 3 only on `L` with >4 test files) to create bare stubs (`todo!()`/`NotImplementedError`/`throw`), write tests, run test command, and return `<file> DONE <n> tests`, per-test `<test> FAIL|PASS <reason>`, `existing PASS|FAIL <n>`.
+2. **Validate red:** keep good red (assertion/stub failure); fix bad red (syntax/import); strengthen already-passing or `BLOCKED spec-gap`; fix stubs if existing tests broke.
+3. **Commit & record:**
+   - Commit tests + stubs: `test(<scope>): add failing tests for <slug> [NNNN]`. Capture short SHA (`git rev-parse --short HEAD`).
+   - Update `<git-common-dir>/astack/runs/NNNN.md` with `FrozenCommit`, `FrozenFiles`, `Budget`, and compact `Tests` rows (`AC | Test | File | Bug`). (Stubs are NOT frozen.)
 
-1. **Dispatch (scale-aware, fresh context):**
-   - **`S` (1 test file):** dispatch **1** isolated subagent to create any needed bare stubs (matching `Interfaces`, body = `todo!()` / `NotImplementedError` / `throw new Error("not implemented")`), write the test file, run the test command, and return `<file> DONE <n> tests` + per-test failure receipts (`<test> FAIL <reason>` / `<test> PASS`) + `existing PASS|FAIL <n>`.
-   - **`M`/`L` (multiple test files):**
-     a. If tests won't compile/import without new symbols, dispatch 1 stub subagent (`stubs DONE <n> files` or `stubs SKIPPED`).
-     b. Dispatch 1 writer subagent per test file in parallel (up to 8 in one message). Each writes only its file and returns `<file> DONE <n> tests`.
-     c. Dispatch 1 runner subagent to run the test command and return per-test receipts + `existing PASS|FAIL <n>`.
-2. **Validate failure quality:**
-   - **Good red:** assertion failure or unimplemented stub error on the target behavior.
-   - **Bad red:** syntax error, wrong import, missing fixture → fix test and rerun.
-   - **Already passing:** test is too weak (strengthen it) or behavior already exists (`BLOCKED spec-gap`).
-   - **Existing suite broken:** fix stubs until existing tests pass.
-3. **Commit & record.**
-   a. Commit tests and stubs first, before any implementation:
-      `test(<scope>): add failing tests for <slug> [NNNN]`
-   b. Capture that commit's SHA (`git rev-parse --short HEAD`).
-   c. Read `templates/tests.md` just-in-time, write `.record/NNNN-<slug>/tests.md` with that exact `Frozen test commit` SHA and frozen test file list, and commit:
-      `chore(record): record frozen tests [NNNN]`
-   Stubs are **not** frozen; `implement` fills them in.
-
-## Frozen test policy
-
-Once committed, modifying any frozen test file requires explicit user approval (show test, proposed change, reason) and an entry in `tests.md → Approved test changes`. `verify` fails unapproved edits. No approval pause otherwise—summarize briefly and continue.
-
-## Pipeline receipt
-
+## Frozen test policy & receipt
+Later edits to frozen test files require **EM approval** + logging in `runs/NNNN.md` (`ApprovedTestChanges`).
 `write-tests DONE <n> tests <hash>` · `write-tests BLOCKED <reason>`

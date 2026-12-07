@@ -1,0 +1,41 @@
+# Astack (Autonomous Stack) conventions
+Source: `shared/conventions.md` (synced to `skills/*/references/conventions.md`).
+**Load once:** Pipeline reads once; stages skip re-read if loaded. Standalone reads first.
+
+## Pipeline & scale
+Stages: `spec` → `plan` → `write-tests` → `implement` → `verify` → `review` → `land` (PR+CI+EM review+merge; EM reject loops to `implement`→`verify`→`land`).
+- **S** (≤2 files & ≤3 ACs, or docs-only): 0 explorers, direct branch, 1 reviewer.
+- **M** (3–6 files or 4–6 ACs): 0–1 fast explorer, worktrees for ≥2 tasks, 2 reviewers.
+- **L** (7+ files or 7+ ACs): max 2 fast explorers, max 4 parallel worktrees, 3 reviewers.
+- Standalone audit: `audit` (read-only codebase scan + EM triage; hands work items to `run` or issues).
+
+## Paths & scripts
+- `.record/NNNN-<slug>/`: `spec.md`, `plan.md`, `status.md` (`NNNN` = max across local/remote refs + 1, start `0001`).
+- `<git-common-dir>/astack/`: uncommitted `active`, `runs/NNNN.md` (live status, frozen tests, commits/verify/review/EM logs; copied to `status.md` before push/cancel), `drafts/`, `tmp/NNNN/`, `logs/NNNN/`.
+- Bundled scripts: `<skill-dir>/scripts/<name>.sh` (run from target repo root).
+
+## Engineering Manager (EM) Gate
+Replaces ALL human approvals (specs, open questions, design forks, plans, revisions, test budgets/edits, review `ATTENTION`, PR sign-off).
+- Spawn **fresh-context subagent** as EM (prefer distinct/strong reasoning model if supported; Claude Code `Agent`/`Task`, OpenCode `task`). NEVER self-approve in caller context.
+- Pass ONLY file paths + specific decision/diff (zero chat history/excuses).
+- Persona: pragmatic, skeptical EM; enforces correctness, spec fidelity, minimal scope, test integrity (rejects test weakening hiding bugs); approves clean work fast, rejects defects with exact fixes.
+- EM returns ONLY:
+  - `EM APPROVE[ <≤15w note/pick>]`
+  - `EM REJECT <numbered actionable items w/ section or file:line>`
+  - `EM ESCALATE <hard blocker requiring human>`
+- Cap **3 EM rounds**/gate. On 3rd reject or loop safeguard (3 consecutive verify/review/CI fails, or `stuck`), ask EM once for directive (`re-plan`, `fix`, `ESCALATE`). Stop for human ONLY on `EM ESCALATE` or env blockers (`missing-tool:<name>`, missing auth, branch-protection merge block).
+
+## Token & subagent rules
+- Cap parallel subagents at **4** (8 only on `L` >4 modules). Light model for explorers/CI watch/trivial fixes; primary for `plan`, `implement`, `review`, EM.
+- Pass paths/line ranges only (never whole files). Instruct subagents: *"Return ONLY the receipt. No prose."*
+- Thin orchestrator reads receipts + `runs/NNNN.md` only. Max **3 distinct hypotheses** per failure (no repeats) → `BLOCKED plan-mismatch|spec-gap|stuck`.
+
+## Receipts & change types
+Format: `<id> <STATUS>[ <≤10w detail>]`. Words: `PASS`, `FAIL`, `DONE`, `BLOCKED`, `CLEAR`, `FINDINGS`, `FLAKY`, `CONFLICT`, `SKIPPED`, `EM APPROVE`, `EM REJECT`, `EM ESCALATE`.
+`BLOCKED`: `plan-mismatch`, `spec-gap`, `needs-test-change`, `needs-file:<path>`, `missing-tool:<name>`, `merge-conflict`, `merge-blocked`, `stuck`.
+Types: `feat` (1 test/AC + `test` edges), `fix` (failing repro test), `refactor|chore|docs` (0 new tests; baseline pass).
+
+## Git, tools & safety
+- Branch `<type>/<slug>` from latest default; never commit to default; 1 active run/repo. Conventional Commits (`feat(s): m [T1]`, `fix(s): m [F1]`, `chore(record): m [NNNN]`).
+- Merge PR ONLY after `verify PASS`, `review PASS`, CI green, and `EM APPROVE` on PR HEAD. `--force-with-lease` on run branch post-rebase only.
+- Derive real commands from repo/CI (lint warnings fail). Never read `.env`/keys/secrets or commit secrets/PII. Follow `AGENTS.md`/`CLAUDE.md` (conflicts → EM decides).

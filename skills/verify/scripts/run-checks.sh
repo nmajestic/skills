@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run Specflow verify checks in parallel and emit one-line receipts.
-# Never modifies repository files; writes full logs under <git-common-dir>/specflow/logs/<run>/.
+# Run Astack verify checks in parallel and emit one-line receipts.
+# Never modifies repository files; writes full logs under <git-common-dir>/astack/logs/<run>/.
 #
 # Usage:
-#   run-checks.sh --run NNNN --round N [--base <ref>] \
+#   run-checks.sh --run NNNN --round N [--base <ref>] [--tail <N>] \
 #     [--frozen-commit <hash>] [--frozen-files "a,b"] [--approved-files "a"] \
 #     [--check tests="npm test"] [--check lint="npm run lint"] ... \
 #     [--skip type-check="plain JS"]
@@ -12,6 +12,7 @@ set -uo pipefail
 run_id=""
 round="1"
 base_ref=""
+tail_lines="8"
 frozen_commit=""
 frozen_files=""
 approved_files=""
@@ -26,6 +27,7 @@ while [ $# -gt 0 ]; do
     --run) run_id="${2:-}"; shift 2 ;;
     --round) round="${2:-1}"; shift 2 ;;
     --base) base_ref="${2:-}"; shift 2 ;;
+    --tail) tail_lines="${2:-8}"; shift 2 ;;
     --frozen-commit) frozen_commit="${2:-}"; shift 2 ;;
     --frozen-files) frozen_files="${2:-}"; shift 2 ;;
     --approved-files) approved_files="${2:-}"; shift 2 ;;
@@ -50,7 +52,7 @@ done
 [ -n "$run_id" ] || { echo "ERROR --run is required" >&2; exit 2; }
 
 git_common="$(git rev-parse --git-common-dir 2>/dev/null || echo .git)"
-log_dir="$git_common/specflow/logs/$run_id"
+log_dir="$git_common/astack/logs/$run_id"
 mkdir -p "$log_dir"
 
 if [ -z "$base_ref" ]; then
@@ -70,9 +72,31 @@ excerpt_from_log() {
   local logfile="$1"
   local line
   line="$(grep -Eim1 '(error|fail|warning|panic|assert|exception|fatal)' "$logfile" 2>/dev/null || tail -n1 "$logfile" 2>/dev/null || true)"
-  # Collapse whitespace and limit to 10 words
   printf '%s\n' "$line" | tr '\t\r\n' '   ' | sed 's/  */ /g; s/^ //; s/ $//' | awk '{for(i=1;i<=NF&&i<=10;i++) printf "%s%s",$i,(i<NF&&i<10?" ":""); printf "\n"}'
 }
+
+emit_tail() {
+  local logfile="$1"
+  [ "${tail_lines:-0}" -gt 0 ] 2>/dev/null || return 0
+  [ -s "$logfile" ] || return 0
+  awk -v max="$tail_lines" '
+    {
+      gsub(/\r/, ""); gsub(/\t/, " "); gsub(/^ +| +$/, "")
+      if (length($0) > 0) {
+        lines[++n] = substr($0, 1, 140)
+      }
+    }
+    END {
+      start = (n > max) ? (n - max + 1) : 1
+      for (i = start; i <= n; i++) print "  | " lines[i]
+    }
+  ' "$logfile"
+}
+
+fail_list=""
+blocked_list=""
+add_fail() { fail_list="${fail_list:+$fail_list,}$1"; }
+add_blocked() { blocked_list="${blocked_list:+$blocked_list,}$1"; }
 
 # 1. clean-tree
 dirty="$(git status --porcelain)"
@@ -81,6 +105,7 @@ if [ -z "$dirty" ]; then
 else
   count="$(printf '%s\n' "$dirty" | wc -l | tr -d ' ')"
   echo "clean-tree FAIL $count uncommitted change(s)"
+  add_fail "clean-tree"
 fi
 
 # 2. Launch code checks in parallel
@@ -91,7 +116,6 @@ for i in "${!check_names[@]}"; do
   logfile="$log_dir/verify-r${round}-${name}.log"
   rcfile="$log_dir/verify-r${round}-${name}.rc"
   (
-    # Check first executable token exists if it's a bare command
     first_tok="$(printf '%s' "$cmd" | awk '{print $1}')"
     if [[ "$first_tok" =~ ^[A-Za-z0-9_./-]+$ ]] && ! command -v "$first_tok" >/dev/null 2>&1 && ! [ -x "$first_tok" ]; then
       printf 'missing-tool:%s\n' "$first_tok" > "$logfile"
@@ -105,7 +129,6 @@ for i in "${!check_names[@]}"; do
       echo "127:${miss_bin:-$first_tok}" > "$rcfile"
       exit 0
     fi
-    # Flaky detection: retry tests once if failed
     if [ "$name" = "tests" ] && [ "$rc" -ne 0 ]; then
       printf '\n--- FLAKY RETRY ---\n' >> "$logfile"
       bash -c "$cmd" >>"$logfile" 2>&1
@@ -146,12 +169,13 @@ if [ -n "$frozen_commit" ] && [ -n "$frozen_files" ]; then
     echo "frozen-tests PASS"
   else
     echo "frozen-tests FAIL modified: $violated"
+    add_fail "frozen-tests"
   fi
 else
   echo "frozen-tests SKIPPED no frozen test files"
 fi
 
-# 3b. deps (detect root or nested monorepo manifest/lockfile modifications)
+# 3b. deps
 dep_arr=()
 while IFS= read -r cf; do
   [ -n "$cf" ] || continue
@@ -173,7 +197,7 @@ else
   echo "deps CHECK verify against plan Risks: $dep_list"
 fi
 
-# 3c. hygiene (added code lines only, excluding .record and markdown/text docs)
+# 3c. hygiene
 hygiene_log="$log_dir/verify-r${round}-hygiene.log"
 awk '
   /^\+\+\+ b\// { file = substr($0, 7); next }
@@ -190,6 +214,8 @@ if [ ! -s "$hygiene_log" ]; then
 else
   hcount="$(wc -l < "$hygiene_log" | tr -d ' ')"
   echo "hygiene FAIL $hcount match(es) see $hygiene_log"
+  emit_tail "$hygiene_log"
+  add_fail "hygiene"
 fi
 
 # 3d. secrets
@@ -202,6 +228,7 @@ if command -v gitleaks >/dev/null 2>&1; then
       echo "secrets PASS gitleaks"
     else
       echo "secrets FAIL gitleaks found leaks see $secrets_log"
+      add_fail "secrets"
     fi
   elif gitleaks detect --help >/dev/null 2>&1; then
     gitleaks_ran=1
@@ -209,6 +236,7 @@ if command -v gitleaks >/dev/null 2>&1; then
       echo "secrets PASS gitleaks"
     else
       echo "secrets FAIL gitleaks found leaks see $secrets_log"
+      add_fail "secrets"
     fi
   fi
 fi
@@ -227,6 +255,7 @@ if [ "$gitleaks_ran" -eq 0 ]; then
   else
     scount="$(wc -l < "$secrets_log" | tr -d ' ')"
     echo "secrets FAIL $scount potential secret(s) see $secrets_log"
+    add_fail "secrets"
   fi
 fi
 rm -f "$diff_file"
@@ -246,14 +275,28 @@ for i in "${!check_names[@]}"; do
     echo "$name PASS"
   elif [ "$rc" = "FLAKY" ]; then
     echo "$name FLAKY failed then passed on rerun ($logfile)"
+    emit_tail "$logfile"
+    add_fail "$name"
   elif [[ "$rc" == 127:* ]]; then
-    echo "$name BLOCKED missing-tool:${rc#127:}"
+    tool_miss="${rc#127:}"
+    echo "$name BLOCKED missing-tool:$tool_miss"
+    add_blocked "missing-tool:$tool_miss"
   else
     ex="$(excerpt_from_log "$logfile")"
     echo "$name FAIL ${ex:-exit $rc} ($logfile)"
+    emit_tail "$logfile"
+    add_fail "$name"
   fi
 done
 
 for i in "${!skip_names[@]}"; do
   echo "${skip_names[$i]} SKIPPED ${skip_reasons[$i]}"
 done
+
+if [ -n "$blocked_list" ]; then
+  echo "SUMMARY BLOCKED $blocked_list"
+elif [ -n "$fail_list" ]; then
+  echo "SUMMARY FAIL $fail_list"
+else
+  echo "SUMMARY PASS"
+fi

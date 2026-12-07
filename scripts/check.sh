@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate the Specflow repo. Run before committing; CI runs it too.
+# Validate the Astack repo. Run before committing; CI runs it too.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,7 +48,7 @@ for dir in "$root"/skills/*/; do
 done
 
 # 5. The pipeline has exactly the expected skills.
-expected="implement open-pr plan review run-pipeline spec verify write-tests"
+expected="audit implement land plan review run spec verify write-tests"
 actual=$(ls "$root/skills" | sort | tr '\n' ' ' | sed 's/ $//')
 [ "$actual" = "$expected" ] || err "skills folder has '$actual', expected '$expected'"
 

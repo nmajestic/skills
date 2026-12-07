@@ -1,12 +1,12 @@
 {
-  "name": "specflow",
-  "version": "0.2.0",
-  "description": "A spec-driven engineering pipeline for agent-written changes: spec, plan, tests first, parallel implementation, automated checks, an 8-persona review, and a pull request.",
+  "name": "astack",
+  "version": "0.3.0",
+  "description": "Astack (Autonomous Stack): a spec-driven engineering pipeline with autonomous Engineering Manager approvals, PR review, fix loops, automated merge, and codebase auditing (spec, plan, write-tests, implement, verify, review, land, run, audit).",
   "author": {
     "name": "Nicholas Majestic"
   },
   "homepage": "https://github.com/nmajestic/skills",
   "repository": "https://github.com/nmajestic/skills",
   "license": "MIT",
-  "keywords": ["pipeline", "spec", "planning", "testing", "code-review", "pull-request", "subagents"]
+  "keywords": ["astack", "autonomous-stack", "pipeline", "spec", "planning", "testing", "code-review", "pull-request", "engineering-manager", "audit", "subagents"]
 }

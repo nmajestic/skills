@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the Specflow skills as standalone skills (not as a plugin).
+# Install the Astack skills as standalone skills (not as a plugin).
 #
 #   scripts/install.sh --tool claude              # ~/.claude/skills
 #   scripts/install.sh --tool opencode            # ~/.config/opencode/skills
@@ -56,4 +56,4 @@ for skill in "$root"/skills/*/; do
   echo "installed $name -> $dest/$name"
 done
 
-echo "Done. Start a run with the run-pipeline skill."
+echo "Done. Start a run with the run skill."
