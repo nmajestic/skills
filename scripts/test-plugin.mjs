@@ -220,6 +220,9 @@ async function testMcpAndHooks(repo, pluginDataDir) {
     // Remaining MCP tools & resources
     const st = await rpc('tools/call', { name: 'get_run_state', arguments: { repoPath: repo } });
     assert.equal(st.result.structuredContent.active.run, '0001-demo');
+    assert.ok(Array.isArray(st.result.structuredContent.recentCommits) && st.result.structuredContent.recentCommits.length >= 1);
+    assert.ok(st.result.structuredContent.recentCommits[0].sha && st.result.structuredContent.recentCommits[0].subject);
+    assert.ok(Array.isArray(st.result.structuredContent.knownRepos) && st.result.structuredContent.knownRepos.some(r => r.path === fs.realpathSync(repo) || r.path === repo));
 
     const runs = await rpc('tools/call', { name: 'list_runs', arguments: { repoPath: repo } });
     assert.ok(runs.result.structuredContent.history.length >= 2);
@@ -231,13 +234,31 @@ async function testMcpAndHooks(repo, pluginDataDir) {
     const gq = await rpc('tools/call', { name: 'graph_query', arguments: { repoPath: repo, action: 'impact', target: 'src/b.ts' } });
     assert.ok(gq.result.structuredContent.directDependents.includes('src/a.ts'));
 
+    const gh = await rpc('tools/call', { name: 'graph_query', arguments: { repoPath: repo, action: 'hubs' } });
+    assert.ok(Array.isArray(gh.result.structuredContent.subgraphEdges));
+    assert.ok(Array.isArray(gh.result.structuredContent.files) && gh.result.structuredContent.files.includes('src/a.ts'));
+
     const ob = await rpc('tools/call', { name: 'open_board', arguments: { repoPath: repo } });
     assert.ok(ob.result.structuredContent.runState.active);
+    assert.ok(Array.isArray(ob.result.structuredContent.graphSummary.subgraphEdges));
+    assert.ok(Array.isArray(ob.result.structuredContent.graphSummary.files) && ob.result.structuredContent.graphSummary.files.includes('src/a.ts'));
 
     const resList = await rpc('resources/list');
     assert.equal(resList.result.resources.length, 2);
     const boardRes = await rpc('resources/read', { uri: 'ui://astack/board.html' });
-    assert.match(boardRes.result.contents[0].text, /Astack Board/);
+    const boardHtml = boardRes.result.contents[0].text;
+    assert.match(boardHtml, /Astack Board/);
+    assert.match(boardHtml, /ui\/notifications\/host-context-changed/);
+    assert.match(boardHtml, /--color-background-primary/);
+    assert.doesNotMatch(boardHtml, /#4f46e5|#818cf8|#0b1120/i);
+
+    const logoPath = path.join(ROOT, 'assets', 'logo.svg');
+    assert.ok(fs.existsSync(logoPath), 'assets/logo.svg must exist');
+    const logoSvg = fs.readFileSync(logoPath, 'utf8');
+    assert.ok(logoSvg.trimStart().startsWith('<svg'));
+    assert.match(logoSvg, /<path\b/);
+    assert.doesNotMatch(logoSvg, /#4338CA|#818CF8/i);
+
     const dashRes = await rpc('resources/read', { uri: 'astack://dashboard' });
     assert.match(dashRes.result.contents[0].text, /# Astack Dashboard/);
 
