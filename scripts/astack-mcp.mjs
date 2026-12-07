@@ -121,6 +121,97 @@ function appendHistory(entry) {
   }
 }
 
+function loadKnownRepos() {
+  try {
+    const p = path.join(PLUGIN_DATA, 'repos.json');
+    if (!fs.existsSync(p)) return [];
+    const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordKnownRepo(repoRoot) {
+  try {
+    if (!repoRoot) return;
+    if (!gitExec(repoRoot, ['rev-parse', '--git-dir'])) return;
+    fs.mkdirSync(PLUGIN_DATA, { recursive: true });
+    const p = path.join(PLUGIN_DATA, 'repos.json');
+    const existing = loadKnownRepos().filter(r => r && r.path && r.path !== repoRoot);
+    const updated = [{ name: path.basename(repoRoot) || repoRoot, path: repoRoot, lastSeen: new Date().toISOString() }, ...existing].slice(0, 12);
+    fs.writeFileSync(p, JSON.stringify(updated, null, 2));
+  } catch {
+    // Non-fatal
+  }
+}
+
+function enrichGraphHubs(repoRoot, baseResult) {
+  if (!baseResult || baseResult.error) return baseResult;
+  const { graph } = loadOrBuildGraph(repoRoot, false);
+  const focusSet = new Set();
+  for (const item of (baseResult.fanIn || [])) if (item?.path) focusSet.add(item.path);
+  for (const item of (baseResult.fanOut || [])) if (item?.path) focusSet.add(item.path);
+  for (const ep of (baseResult.entrypoints || [])) focusSet.add(ep);
+  for (const cyc of (baseResult.cycles || [])) {
+    if (Array.isArray(cyc)) for (const f of cyc) focusSet.add(f);
+  }
+
+  const allEdges = Array.isArray(graph.edges) ? graph.edges : [];
+  const induced = [];
+  const edgeKeys = new Set();
+  const pushEdge = (e) => {
+    const key = `${e.from}->${e.to}:${e.type || 'import'}`;
+    if (!edgeKeys.has(key) && induced.length < 80) {
+      edgeKeys.add(key);
+      induced.push({ from: e.from, to: e.to, type: e.type || 'import' });
+    }
+  };
+
+  for (const e of allEdges) {
+    if (focusSet.has(e.from) && focusSet.has(e.to)) pushEdge(e);
+  }
+
+  if (induced.length < 12) {
+    const topNodes = new Set([
+      ...(baseResult.fanIn || []).slice(0, 6).map(x => x.path),
+      ...(baseResult.fanOut || []).slice(0, 6).map(x => x.path)
+    ].filter(Boolean));
+    for (const e of allEdges) {
+      if (topNodes.has(e.from) || topNodes.has(e.to)) {
+        pushEdge(e);
+        if (induced.length >= 80) break;
+      }
+    }
+  }
+
+  const files = Object.keys(graph.nodes || {}).sort().slice(0, 300);
+  const nodeInfo = {};
+  for (const e of induced) {
+    focusSet.add(e.from);
+    focusSet.add(e.to);
+  }
+  for (const f of focusSet) {
+    const n = graph.nodes?.[f];
+    if (n) {
+      nodeInfo[f] = {
+        in: (n.importedBy || []).length,
+        out: (n.imports || []).length,
+        role: n.role || 'code'
+      };
+    }
+  }
+
+  return {
+    ...baseResult,
+    subgraphEdges: induced,
+    nodeInfo,
+    files,
+    builtAt: graph.builtAt,
+    commit: graph.commit
+  };
+}
+
 function checkFrozenTestsImpl(repoRoot) {
   const common = getCommonDir(repoRoot);
   const activePath = path.join(common, 'astack', 'active');
@@ -142,10 +233,26 @@ function checkFrozenTestsImpl(repoRoot) {
 
 function getRunStateImpl(repoPath) {
   const repoRoot = resolveRepoRoot(repoPath || process.cwd());
+  recordKnownRepo(repoRoot);
   const common = getCommonDir(repoRoot);
   const branch = gitExec(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']) || 'HEAD';
   const defaultBranch = detectDefaultBranch(repoRoot);
   const dirtyLines = gitExec(repoRoot, ['status', '--porcelain']).split(/\r?\n/).filter(Boolean);
+
+  const headRaw = gitExec(repoRoot, ['log', '-1', '--format=%h%x1f%s%x1f%cr']);
+  let headCommit = null;
+  if (headRaw) {
+    const [sha, subject, relativeTime] = headRaw.split('\x1f');
+    if (sha) headCommit = { sha, subject: subject || '', relativeTime: relativeTime || '' };
+  }
+
+  const recentRaw = gitExec(repoRoot, ['log', '-n', '8', '--format=%h%x1f%s%x1f%cr%x1f%an']);
+  const recentCommits = recentRaw
+    ? recentRaw.split(/\r?\n/).filter(Boolean).map((line) => {
+        const [sha, subject, relativeTime, author] = line.split('\x1f');
+        return { sha: sha || '', subject: subject || '', relativeTime: relativeTime || '', author: author || '' };
+      }).filter(c => c.sha)
+    : [];
 
   const activePath = path.join(common, 'astack', 'active');
   let active = null;
@@ -179,6 +286,9 @@ function getRunStateImpl(repoPath) {
     defaultBranch,
     clean: dirtyLines.length === 0,
     dirtyCount: dirtyLines.length,
+    headCommit,
+    recentCommits,
+    knownRepos: loadKnownRepos(),
     active,
     runMeta,
     logEntries,
@@ -189,6 +299,7 @@ function getRunStateImpl(repoPath) {
 
 function initRunImpl(args) {
   const repoRoot = resolveRepoRoot(args.repoPath || process.cwd());
+  recordKnownRepo(repoRoot);
   const common = getCommonDir(repoRoot);
   const astackDir = path.join(common, 'astack');
   const runsDir = path.join(astackDir, 'runs');
@@ -226,6 +337,7 @@ function initRunImpl(args) {
 
 function logRunEventImpl(args) {
   const repoRoot = resolveRepoRoot(args.repoPath || process.cwd());
+  recordKnownRepo(repoRoot);
   const common = getCommonDir(repoRoot);
   const activePath = path.join(common, 'astack', 'active');
   const active = fs.existsSync(activePath) ? parseKv(fs.readFileSync(activePath, 'utf8')) : {};
@@ -274,7 +386,7 @@ function listRunsImpl(args) {
       try { return JSON.parse(l); } catch { return null; }
     }).filter(Boolean);
   }
-  return { repoRoot, recordRuns: st.recordFiles, history };
+  return { repoRoot, recordRuns: st.recordFiles, history, knownRepos: loadKnownRepos() };
 }
 
 const TOOLS = [
@@ -416,7 +528,8 @@ function handleRequest(req) {
         const runState = getRunStateImpl(args.repoPath);
         const runs = listRunsImpl({ repoPath: args.repoPath, limit: 10 });
         const { graph } = loadOrBuildGraph(runState.repoRoot, false);
-        const graphSummary = queryGraph(runState.repoRoot, { action: 'hubs', top: 8 });
+        const hubs = queryGraph(runState.repoRoot, { action: 'hubs', top: 10 });
+        const graphSummary = enrichGraphHubs(runState.repoRoot, hubs);
         const payload = { runState, runs, graphSummary: { ...graphSummary, stats: graph.stats } };
         const text = runState.active
           ? `Astack Board: active run ${runState.active.run} (${runState.runMeta?.state || 'RUNNING'}) on ${runState.branch}; graph files=${graph.stats.files}`
@@ -438,10 +551,21 @@ function handleRequest(req) {
         const res = listRunsImpl(args);
         out = toolResponse(res);
       } else if (name === 'graph_build') {
-        const res = queryGraph(args.repoPath || process.cwd(), { action: 'build', path: args.targetPath || '.' });
+        const repoRoot = resolveRepoRoot(args.repoPath || process.cwd());
+        recordKnownRepo(repoRoot);
+        const res = queryGraph(repoRoot, { action: 'build', path: args.targetPath || '.' });
+        if (res && res.summary && !res.error) {
+          res.summary = enrichGraphHubs(repoRoot, res.summary);
+        }
         out = toolResponse(res);
       } else if (name === 'graph_query') {
-        const res = queryGraph(args.repoPath || process.cwd(), args);
+        const repoRoot = resolveRepoRoot(args.repoPath || process.cwd());
+        recordKnownRepo(repoRoot);
+        let res = queryGraph(repoRoot, args);
+        const act = args.action || 'summary';
+        if ((act === 'hubs' || act === 'summary') && res && !res.error) {
+          res = enrichGraphHubs(repoRoot, res);
+        }
         out = toolResponse(res);
       } else {
         return { jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } };
