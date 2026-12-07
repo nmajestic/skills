@@ -17,11 +17,11 @@
 - `blocking` = unmet AC, wrong behavior, security flaw, or data loss AND MUST include a concrete `Fails when` input/state.
 - Fix rounds: verify prior findings are fixed without regressions; NEVER raise new `nit`s on unchanged code.
 
-## Output format (write to assigned file; return ONLY receipt)
-If 0 findings: write `CLEAR` (plus `AC check` table for `spec-auditor`). Else write:
+## Output format (return compact output + receipt directly; caller writes file)
+If 0 findings: return `CLEAR` (plus `AC check` table for `spec-auditor`). Else return:
 `| ID | Severity (blocking|should-fix|nit) | file:line | Problem | Fails when | Fix |`
 Plus optional `| ATTENTION | Question | Options |` (only if questioning an EM-approved decision).
-Receipt: `<reviewer> CLEAR` or `<reviewer> FINDINGS <n> ATTENTION <m> [nits-only]`.
+Final line: `<reviewer> CLEAR` or `<reviewer> FINDINGS <n> ATTENTION <m> [nits-only]`.
 
 ## Verifier contract (only when ≥2 parallel reviewers returned findings)
-Read ONLY reviewer output files, `spec.md`, `plan.md` (`Decisions`/`Interfaces`), and cited `file:line`. Deduplicate overlapping findings (`From`), disprove false positives against real code, resolve lens conflicts via `spec.md`/`plan.md` (unresolved → `ATTENTION`), output final Findings table + `| Dropped | Why disproved |`, return `verifier CLEAR` or `verifier FINDINGS <n> ATTENTION <m> [nits-only]`.
+Read ONLY reviewer draft files, `spec.md`, `plan.md` (`Decisions`/`Interfaces`), and cited `file:line`. Deduplicate overlapping findings (`From`), disprove false positives against real code, resolve lens conflicts via `spec.md`/`plan.md` (unresolved → `ATTENTION`), return final Findings table + `| Dropped | Why disproved |` + final line `verifier CLEAR` or `verifier FINDINGS <n> ATTENTION <m> [nits-only]`.

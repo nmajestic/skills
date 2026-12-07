@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Astack stage 4. Execute an approved plan wave by wave (direct for 1-task waves, parallel worktrees for multi-task waves, 1 commit per task) until frozen failing tests pass, or apply fixes from verify/review/CI/EM-review. Use after write-tests.
+description: Executes approved plan.md waves (direct or parallel worktrees) or applies targeted fixes from verify, review, CI, or EM feedback. Use after write-tests. Don't use for planning or design forks (use plan).
 license: MIT
 ---
 

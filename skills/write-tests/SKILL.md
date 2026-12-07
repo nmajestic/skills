@@ -1,6 +1,6 @@
 ---
 name: write-tests
-description: Astack stage 3. Write a minimal, intentional set of failing tests directly from an approved spec's acceptance criteria before implementation, and commit them as frozen tests. Use after plan approval.
+description: Writes minimal failing tests from spec.md acceptance criteria (firewalled from plan tasks) and commits them frozen. Use after plan approval. Don't use to run existing test suites (use verify).
 license: MIT
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: review
-description: Astack stage 6. Consolidated fresh-context code review across up to 8 lenses on a lockfile-stripped diff, with built-in self-verification and EM escalation for test or decision questions. Use after verify passes.
+description: Reviews a branch diff across 8 engineering lenses with 1–3 fresh-context reviewers and self-verification. Use after verify passes on a branch diff. Don't use for whole-codebase audits (use audit).
 license: MIT
 ---
 
@@ -21,9 +21,9 @@ Skip inapplicable lenses: `DOCS_ONLY=1` → `spec-auditor, maintainer, consumer`
 
 ## Steps
 1. Run `prepare-diff.sh`.
-2. Dispatch reviewer(s) in 1 message with `references/lenses.md`, assigned lenses, listed `spec.md`/`plan.md` sections, `DIFF_FILE`, and output path `<git-common-dir>/astack/tmp/NNNN/review-r<n>.md` (or `-p<k>.md` if parallel). Return receipt ONLY.
-3. If ≥2 parallel reviewers returned `FINDINGS`, dispatch 1 fresh-context verifier (`references/lenses.md` Verifier contract) to merge/disprove into `review-r<n>.md`.
-4. Route any `ATTENTION` items or `test-skeptic` frozen-test edits to **EM Gate** (`EM APPROVE` → log approved test change / fix; `EM REJECT` → close as EM decision).
+2. Dispatch read-only `code-reviewer` (`pro`) subagent(s) in 1 message with `references/lenses.md`, assigned lenses, listed `spec.md`/`plan.md` sections, and `DIFF_FILE`. Each returns its compact table/AC check + receipt directly; caller writes `<git-common-dir>/astack/tmp/NNNN/review-r<n>.md` (or `-p<k>.md`).
+3. If ≥2 parallel reviewers returned `FINDINGS`, dispatch 1 fresh-context `code-reviewer` (`pro`) verifier (`references/lenses.md` Verifier contract) on those `-p<k>.md` files; caller writes merged `review-r<n>.md`.
+4. Route any `ATTENTION` items or `test-skeptic` frozen-test edits to `engineering-manager` (`EM APPROVE` → log approved test change / fix; `EM REJECT` → close as EM decision).
 5. Append 1 row to `<git-common-dir>/astack/runs/NNNN.md` (`Review` round, SHA, verdict, counts) — no git commit.
 
 ## Receipt

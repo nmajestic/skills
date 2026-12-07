@@ -1,6 +1,6 @@
 ---
 name: spec
-description: Astack stage 1. Turn an idea, bug report, or issue into an EM-approved, testable spec with Given/When/Then acceptance criteria in .record/NNNN-slug/spec.md. Use to start any change or spec a feature/fix.
+description: Turns an idea, bug report, or issue into an EM-approved Given/When/Then spec in .record/NNNN-slug/spec.md. Use to define requirements before planning. Don't use to design implementation (use plan).
 license: MIT
 ---
 
@@ -9,7 +9,7 @@ Define **what** changes and **why**—never **how**. Standalone: read `reference
 
 ## Steps
 1. **Classify:** verify clean default branch; pick `type` (`feat|fix|refactor|chore|docs`), `scale` (`S|M|L`), kebab-case `<slug>`, next `NNNN`.
-2. **Gather facts:** 0 explorers on `S`/`M`; max 1 fast read-only subagent (`≤8` lines) only if repo is huge/unfamiliar. No design work.
+2. **Gather facts:** 0 explorers on `S`/`M`; max 1 read-only explorer (`research` / `flash`, `≤8` lines) only if repo is huge/unfamiliar. No design work.
 3. **Draft spec:** write `<git-common-dir>/astack/drafts/NNNN-<slug>-spec.md` (`Status: draft`):
    - Meta: `Run | Type | Scale | Issue | Status: draft`
    - `## Problem` & `## Scope & Behavior` (exact repro + Expected/Actual if `fix`)
@@ -18,7 +18,7 @@ Define **what** changes and **why**—never **how**. Standalone: read `reference
    - `## Edge cases`: table `# | Case | Expected | test|no test` (`test` only where real bug hides)
    - `## Split`: split into ordered PR parts if >10 ACs or unrelated features (keep part 1 here)
    - `## Open questions`: genuine behavioral ambiguities + recommended defaults (empty if clear)
-4. **EM Approval Gate:** spawn fresh-context **Engineering Manager** subagent with ONLY draft path + `Open questions`. Revise on `EM REJECT` (max 3 rounds). Stop for user only on `EM ESCALATE`.
+4. **EM Approval Gate:** spawn fresh-context `engineering-manager` (`pro`) subagent with ONLY draft path + `Open questions`. Revise on `EM REJECT` (max 3 rounds). Stop for user only on `EM ESCALATE`.
 5. **Commit on `EM APPROVE`:** apply EM answers, clear `Open questions`, set `Status: approved (EM)`. Create `<type>/<slug>` from latest default branch, move to `.record/NNNN-<slug>/spec.md`, commit `chore(record): approve spec [NNNN]`.
 
 ## Done & receipt
