@@ -1,11 +1,11 @@
 ---
 name: run
-description: Orchestrate all 7 Astack (Autonomous Stack) stages end-to-end with autonomous Engineering Manager approvals, PR creation, EM PR review, fix loops, and automated merge. Use to build, fix, or change anything end-to-end, or to resume/status/cancel a run.
+description: Orchestrates all 7 Astack delivery stages from idea to merged PR with Engineering Manager gates, or handles resume/status/cancel. Use for end-to-end changes. Don't use for read-only codebase audits (use audit) or single stages.
 license: MIT
 ---
 
 # run
-Thin orchestrator across 7 Astack stages. Read `references/conventions.md` once at start; tell stages not to re-read. Load each stage skill only when its turn (`astack:<stage>` or `<stage>`). For `resume`/`cancel`/split specs, read `references/lifecycle.md`.
+Thin orchestrator across 7 Astack stages. Read `references/conventions.md` once at start; tell stages not to re-read. Load each stage skill only when its turn via `lookup_skill` (Antigravity), `activate_skill` (Gemini CLI), or skill name (`astack:<stage>` / `<stage>`). For `resume`/`cancel`/split specs, read `references/lifecycle.md`.
 
 ## Commands & Start
 - `run <idea|issue>` | `resume` (or no args if active) | `status` (summarize `runs/NNNN.md`) | `cancel`.

@@ -13,10 +13,10 @@
 - Open every cited `file:line` and actively try to **disprove** the issue. Drop style/lint nits, speculative "consider…" advice, theoretical micro-opts, and unverified guesses.
 - Cap at **10 highest-impact findings** per auditor.
 - **Severity:** `P0` (exploitable vuln, data loss/corruption, guaranteed crash/outage) | `P1` (real bug, major reliability/perf failure under load, high CVE) | `P2` (meaningful defect risk, missing critical tests, real debt friction) | `P3` (localized low-risk flaw).
-- Output to assigned `$AUDIT_DIR/auditor-<k>.md`: `| ID | Sev | Cat | file:line | Problem | Repro / Impact | Minimal fix |` (or `CLEAR`). Return ONLY: `auditor-<k> FINDINGS <n>` or `auditor-<k> CLEAR`.
+- Return compact table (`| ID | Sev | Cat | file:line | Problem | Repro / Impact | Minimal fix |`, or `CLEAR`) followed by final line `auditor-<k> FINDINGS <n>` or `auditor-<k> CLEAR`. (Caller writes `$AUDIT_DIR/auditor-<k>.md`.)
 
 ## EM Triage Contract
-Fresh-context Engineering Manager reads Triage Map + `$AUDIT_DIR/auditor-*.md` and opens cited `file:line` to spot-check/disprove `P0`/`P1` claims:
+Fresh-context `engineering-manager` (`pro`) reads Triage Map + `$AUDIT_DIR/auditor-*.md` and opens cited `file:line` to spot-check/disprove `P0`/`P1` claims:
 1. Deduplicate overlapping findings and drop weak/unproven claims (log in `## Dropped`).
 2. Rank confirmed findings `P0`→`P3` and group related fixes into independent, spec-ready **Work Items** (`A1`, `A2`, …): `| Item | Sev | Type (fix|feat|chore) | Scale (S|M|L) | Findings | Goal |`.
-3. Write `$AUDIT_DIR/audit-report.md` (`Summary`, `Confirmed Findings`, `Work Items`, `Dropped`) and return ONLY: `EM AUDIT P0=<n> P1=<n> P2=<n> P3=<n> DROPPED=<d> ITEMS=<m>`.
+3. Return compact markdown (`Summary`, `Confirmed Findings`, `Work Items`, `Dropped`) followed by final line: `EM AUDIT P0=<n> P1=<n> P2=<n> P3=<n> DROPPED=<d> ITEMS=<m>`. (Caller writes `$AUDIT_DIR/audit-report.md`.)

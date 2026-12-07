@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Astack stage 2. Turn an approved spec into an EM-approved plan in .record/NNNN-slug/plan.md with repo-scan exploration, design fork decisions, exact interfaces, task waves, AC coverage, and verified commands. Use after spec approval or on plan-mismatch.
+description: Produces an EM-approved implementation plan in .record/NNNN-slug/plan.md with repo-scan, design forks, interfaces, waves, and verified commands. Use after spec approval. Don't use before an approved spec exists (use spec).
 license: MIT
 ---
 
@@ -11,7 +11,7 @@ Produce an exact plan so `implement` never guesses. Standalone: read `references
 1. **Input:** require approved `.record/NNNN-<slug>/spec.md`.
 2. **Scan & explore:** run `bash <skill-dir>/scripts/repo-scan.sh`.
    - `S` / small `M`: **0** subagent explorers (do targeted reads inline only if needed).
-   - Large `M`: max **1** fast explorer; `L`: max **2** fast explorers (`≤10` lines: `FILES/CONTRACTS/REUSE/LANDMINES/COMMANDS`).
+   - Large `M`: max **1** `research` (`flash`) explorer; `L`: max **2** `research` (`flash`) explorers (`≤10` lines: `FILES/CONTRACTS/REUSE/LANDMINES/COMMANDS`).
 3. **Verify tools upfront:** confirm every CI/manifest check command and tool exists; missing required tool → `plan BLOCKED missing-tool:<name>` now. Note pre-existing `audit` advisories.
 4. **Draft `.record/NNNN-<slug>/plan.md` (`Status: draft`):**
    - `## Context` (Key files, Conventions, Reuse, Landmines)
@@ -22,7 +22,7 @@ Produce an exact plan so `implement` never guesses. Standalone: read `references
    - `## Coverage`: map every AC + `test` edge → tasks → **dedicated test file** (never inside impl-owned files)
    - `## Risks` (breaking changes, migrations, new deps) + `## Changelog` (`r1`).
 5. **Self-check:** full AC/`test`-edge coverage, disjoint wave files, verified commands, new deps in `Risks`, zero open worker decisions.
-6. **EM Approval Gate:** spawn fresh-context **Engineering Manager** subagent with ONLY `spec.md` + `plan.md` paths + fork picks. Apply picks / revise on `EM REJECT` (max 3 rounds; `EM ESCALATE` → stop for user).
+6. **EM Approval Gate:** spawn fresh-context `engineering-manager` (`pro`) subagent with ONLY `spec.md` + `plan.md` paths + fork picks. Apply picks / revise on `EM REJECT` (max 3 rounds; `EM ESCALATE` → stop for user).
 7. **Commit on `EM APPROVE`:** set `Status: approved (EM)`, commit `chore(record): approve plan [NNNN]`.
 
 ## Rules & receipt
