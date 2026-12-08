@@ -183,7 +183,8 @@ while IFS= read -r cf; do
   case "$base" in
     package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|\
     Cargo.toml|Cargo.lock|pyproject.toml|requirements*.txt|poetry.lock|uv.lock|\
-    go.mod|go.sum|Gemfile|Gemfile.lock|pom.xml|build.gradle|build.gradle.kts)
+    go.mod|go.sum|Gemfile|Gemfile.lock|pom.xml|build.gradle|build.gradle.kts|\
+    *.csproj|*.sln|Directory.Build.props|Directory.Packages.props|packages.lock.json|nuget.config|NuGet.Config|global.json)
       dep_arr+=("$cf") ;;
   esac
 done < <(git diff --name-only "$base_ref"..HEAD -- . ':!.record' 2>/dev/null || true)
@@ -204,7 +205,7 @@ awk '
   /^\+[^+]/ {
     if (file ~ /\.(md|mdx|txt|rst)$/) next
     line = substr($0, 2)
-    if (line ~ /(console\.log\(|dbg!\(|pdb\.set_trace|breakpoint\(\)|debugger;|fmt\.Println\("DEBUG|TODO:|FIXME:)/) {
+    if (line ~ /(console\.log\(|dbg!\(|pdb\.set_trace|breakpoint\(\)|debugger;|Debugger\.Break\(\)|fmt\.Println\("DEBUG|TODO:|FIXME:)/) {
       print file ": " line
     }
   }

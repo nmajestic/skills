@@ -48,7 +48,7 @@ else
   find "$target_path" \
     \( -name .git -o -name node_modules -o -name .venv -o -name venv \
        -o -name target -o -name dist -o -name build -o -name .next \
-       -o -name vendor -o -name __pycache__ -o -name .record \) -prune \
+       -o -name vendor -o -name __pycache__ -o -name .record -o -name obj -o -name .vs \) -prune \
     -o -type f -print 2>/dev/null | sed 's|^\./||; s|//*|/|g' | sort > "$all_files_list"
 fi
 
@@ -61,15 +61,17 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   base="$(basename "$f")"
   case "$base" in
-    package-lock.json|pnpm-lock.yaml|yarn.lock|Cargo.lock|poetry.lock|uv.lock|go.sum|Gemfile.lock|\
+    package-lock.json|pnpm-lock.yaml|yarn.lock|Cargo.lock|poetry.lock|uv.lock|go.sum|Gemfile.lock|packages.lock.json|\
     *.min.js|*.min.css|*.map|*.png|*.jpg|*.jpeg|*.gif|*.ico|*.webp|*.svg|*.woff|*.woff2|*.ttf|*.eot|\
-    *.pdf|*.zip|*.tar|*.gz|*.bz2|*.xz|*.7z|*.exe|*.dll|*.so|*.dylib|*.a|*.o|*.pyc|*.class|*.jar|*.bin|*.wasm)
+    *.pdf|*.zip|*.tar|*.gz|*.bz2|*.xz|*.7z|*.exe|*.dll|*.so|*.dylib|*.a|*.o|*.pyc|*.class|*.jar|*.bin|*.wasm|\
+    *.pdb|*.nupkg|*.g.cs|*.g.i.cs|*.Designer.cs)
       continue ;;
   esac
   case "$f" in
-    *.md|*.mdx|*.txt|*.rst|docs/*|*/docs/*)
+    bin/Debug/*|bin/Release/*|*/bin/Debug/*|*/bin/Release/*|*.md|*.mdx|*.txt|*.rst|docs/*|*/docs/*)
       continue ;;
-    test/*|tests/*|*/test/*|*/tests/*|__tests__/*|*/__tests__/*|spec/*|*/spec/*)
+    test/*|tests/*|*/test/*|*/tests/*|__tests__/*|*/__tests__/*|spec/*|*/spec/*|\
+    Tests/*|Test/*|*/Tests/*|*/Test/*|*.Tests/*|*.Test/*|*/*.Tests/*|*/*.Test/*)
       printf '%s\n' "$f" >> "$test_files_list"
       test_count=$((test_count + 1))
       ;;
@@ -77,7 +79,7 @@ while IFS= read -r f; do
       case "$base" in
         README*|LICENSE*|CHANGELOG*)
           continue ;;
-        *.test.*|*.spec.*|*_test.*|test_*.*|*_spec.*)
+        *.test.*|*.spec.*|*_test.*|test_*.*|*_spec.*|*Tests.cs|*Test.cs|*Specs.cs|*Spec.cs)
           printf '%s\n' "$f" >> "$test_files_list"
           test_count=$((test_count + 1))
           ;;
@@ -155,7 +157,7 @@ untested_out="$(awk '
         if (d != "." && index(tf, d "/") == 1) { has_test=1; break }
         if (d != "." && base_d != "" && index(tf, base_d) > 0) { has_test=1; break }
         tbase=tf; sub(/^.*\//, "", tbase); sub(/\.[^.]+$/, "", tbase)
-        gsub(/(^test_|_test$|\.test$|\.spec$|_spec$)/, "", tbase)
+        gsub(/(^test_|_test$|\.test$|\.spec$|_spec$|Tests?$|Specs?$)/, "", tbase)
         if (length(tbase) > 2 && index(dir_stems[d], " " tbase " ") > 0) { has_test=1; break }
       }
       if (!has_test) {
@@ -218,6 +220,19 @@ if [ "$focus" = "all" ] || [ "$focus" = "deps" ] || [ "$focus" = "security" ]; t
       if bundle-audit check >>"$deps_log" 2>&1; then echo "DEPS bundle-audit: PASS"; else echo "DEPS bundle-audit: FAIL see $deps_log"; fi
     else
       echo "DEPS bundle-audit: SKIPPED bundle-audit not installed"
+    fi
+  fi
+  dotnet_manifest="$(find "$target_path" . -maxdepth 3 \( -name .git -o -name node_modules -o -name obj -o -name bin \) -prune -o \( -name '*.sln' -o -name '*.csproj' \) -print 2>/dev/null | head -n1 || true)"
+  if [ -n "$dotnet_manifest" ]; then
+    found_manifest=1
+    if command -v dotnet >/dev/null 2>&1; then
+      if dotnet list "$dotnet_manifest" package --vulnerable --include-transitive >>"$deps_log" 2>&1 && ! grep -qi 'has the following vulnerable packages' "$deps_log"; then
+        echo "DEPS dotnet: PASS"
+      else
+        echo "DEPS dotnet: FAIL see $deps_log"
+      fi
+    else
+      echo "DEPS dotnet: SKIPPED dotnet not installed"
     fi
   fi
   [ "$found_manifest" -eq 0 ] && echo "DEPS SKIPPED no manifests found"
@@ -295,15 +310,15 @@ run_sink_grep() {
 }
 
 if [ "$focus" = "all" ] || [ "$focus" = "security" ]; then
-  sec_pat='eval\(|new Function|dangerouslySetInnerHTML|innerHTML[[:space:]]*=|shell[[:space:]]*=[[:space:]]*True|os\.system\(|child_process|unsafe[[:space:]]*\{|pickle\.loads?\(|yaml\.load\(|rejectUnauthorized.*false|InsecureSkipVerify|chmod[[:space:]]+777|SELECT .*\+|INSERT .*\+|DELETE .*\+'
+  sec_pat='eval\(|new Function|dangerouslySetInnerHTML|innerHTML[[:space:]]*=|shell[[:space:]]*=[[:space:]]*True|os\.system\(|child_process|unsafe[[:space:]]*\{|pickle\.loads?\(|yaml\.load\(|rejectUnauthorized.*false|InsecureSkipVerify|chmod[[:space:]]+777|SELECT .*\+|INSERT .*\+|DELETE .*\+|BinaryFormatter|Process\.Start\(|TypeNameHandling\.All|ServerCertificateCustomValidationCallback|FromSqlRaw\('
   sec_cnt="$(run_sink_grep "security" "$sec_pat")"
 fi
 if [ "$focus" = "all" ] || [ "$focus" = "bugs" ]; then
-  rel_pat='catch[[:space:]]*\([^)]*\)[[:space:]]*\{[[:space:]]*\}|except[^:]*:[[:space:]]*pass|\.unwrap\(\)|panic!\(|TODO:|FIXME:|HACK:|XXX:'
+  rel_pat='catch[[:space:]]*\([^)]*\)[[:space:]]*\{[[:space:]]*\}|catch[[:space:]]*\{[[:space:]]*\}|except[^:]*:[[:space:]]*pass|\.unwrap\(\)|panic!\(|TODO:|FIXME:|HACK:|XXX:'
   rel_cnt="$(run_sink_grep "reliability" "$rel_pat")"
 fi
 if [ "$focus" = "all" ] || [ "$focus" = "perf" ]; then
-  perf_pat='readFileSync|writeFileSync|execSync|spawnSync|SELECT \*'
+  perf_pat='readFileSync|writeFileSync|execSync|spawnSync|SELECT \*|Thread\.Sleep\('
   perf_cnt="$(run_sink_grep "perf" "$perf_pat")"
 fi
 

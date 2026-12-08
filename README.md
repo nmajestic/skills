@@ -132,7 +132,7 @@ The `state` stdio MCP server exposes 8 tools (namespaced as `astack_state_*` in 
 
 ## Codebase graph (`/graph`)
 
-`skills/graph/scripts/code-graph.mjs` indexes JS/TS, Python, Go, Rust, Shell, Ruby, Java, and C/C++ files into `<git-common-dir>/astack/graph.json`:
+`skills/graph/scripts/code-graph.mjs` indexes JS/TS, C#, Python, Go, Rust, Shell, Ruby, Java, and C/C++ files into `<git-common-dir>/astack/graph.json`:
 
 ```bash
 node skills/graph/scripts/code-graph.mjs build

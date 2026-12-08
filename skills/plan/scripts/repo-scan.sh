@@ -12,12 +12,12 @@ echo "INSTRUCTIONS: ${instr:-none}"
 # 2. Tree (max depth 3, pruned, capped at 60)
 echo "TREE:"
 find . -maxdepth 3 \
-  \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name target -o -name dist -o -name build -o -name .next -o -name vendor -o -name __pycache__ -o -name .record \) -prune \
+  \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name target -o -name dist -o -name build -o -name .next -o -name vendor -o -name __pycache__ -o -name .record -o -name obj -o -name .vs \) -prune \
   -o -print 2>/dev/null | sed 's|^\./||' | grep -v '^\.$' | sort | head -n 60 | sed 's/^/  /'
 
 # 3. Manifests & CI workflows
-manifests="$(find . -maxdepth 3 \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name target -o -name dist -o -name build -o -name vendor \) -prune \
-  -o \( -name 'package.json' -o -name 'Cargo.toml' -o -name 'pyproject.toml' -o -name 'go.mod' -o -name 'Makefile' -o -name 'justfile' -o -name 'pom.xml' -o -name 'build.gradle*' -o -name 'Gemfile' \) -print 2>/dev/null | sed 's|^\./||' | sort)"
+manifests="$(find . -maxdepth 3 \( -name .git -o -name node_modules -o -name .venv -o -name venv -o -name target -o -name dist -o -name build -o -name vendor -o -name obj -o -name .vs \) -prune \
+  -o \( -name 'package.json' -o -name 'Cargo.toml' -o -name 'pyproject.toml' -o -name 'go.mod' -o -name 'Makefile' -o -name 'justfile' -o -name 'pom.xml' -o -name 'build.gradle*' -o -name 'Gemfile' -o -name '*.sln' -o -name '*.csproj' -o -name 'Directory.Build.props' -o -name 'Directory.Packages.props' -o -name 'global.json' \) -print 2>/dev/null | sed 's|^\./||' | sort)"
 workflows="$(find .github/workflows -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null | sort || true)"
 all_manifests="$(printf '%s\n%s\n' "$manifests" "$workflows" | grep -v '^$' | tr '\n' ' ' | sed 's/ $//')"
 echo "MANIFESTS: ${all_manifests:-none}"
@@ -43,6 +43,10 @@ except Exception:
   if [ -f Makefile ]; then
     awk -F: '/^[a-zA-Z0-9_.-]+:/{print "  make " $1}' Makefile 2>/dev/null
   fi
+  if printf '%s\n' "$manifests" | grep -qE '\.(sln|csproj)$'; then
+    echo "  dotnet build"
+    echo "  dotnet test"
+  fi
   for wf in $workflows; do
     [ -f "$wf" ] || continue
     grep -E '^[[:space:]]*(-[[:space:]]*)?run:' "$wf" 2>/dev/null | sed "s|^[[:space:]]*[- ]*run:[[:space:]]*|  $wf: |"
@@ -57,6 +61,7 @@ printf '%s\n' "$all_manifests" | grep -q 'Cargo\.toml' && check_list="$check_lis
 printf '%s\n' "$all_manifests" | grep -q 'go\.mod' && check_list="$check_list go"
 printf '%s\n' "$all_manifests" | grep -q 'Gemfile' && check_list="$check_list ruby bundle"
 printf '%s\n' "$all_manifests" | grep -qE 'pom\.xml|build\.gradle' && check_list="$check_list mvn gradle"
+printf '%s\n' "$all_manifests" | grep -qE '\.(csproj|sln)|Directory\.Build\.props|global\.json' && check_list="$check_list dotnet"
 
 ok_tools=""
 miss_tools=""
