@@ -10,17 +10,18 @@ import { pathToFileURL } from 'node:url';
 
 const PRUNE_DIRS = new Set([
   '.git', 'node_modules', '.venv', 'venv', 'target', 'dist', 'build',
-  '.next', 'vendor', '__pycache__', '.record', '.astack-wt'
+  '.next', 'vendor', '__pycache__', '.record', '.astack-wt', 'obj', '.vs'
 ]);
 
 const SKIP_BASENAMES = new Set([
   'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'Cargo.lock',
-  'poetry.lock', 'uv.lock', 'go.sum', 'Gemfile.lock'
+  'poetry.lock', 'uv.lock', 'go.sum', 'Gemfile.lock', 'packages.lock.json'
 ]);
 
 const CODE_EXT_LANG = new Map([
   ['.js', 'js'], ['.jsx', 'js'], ['.mjs', 'js'], ['.cjs', 'js'],
   ['.ts', 'ts'], ['.tsx', 'ts'], ['.mts', 'ts'], ['.cts', 'ts'],
+  ['.cs', 'cs'],
   ['.py', 'py'],
   ['.go', 'go'],
   ['.rs', 'rs'],
@@ -32,7 +33,7 @@ const CODE_EXT_LANG = new Map([
 
 const RESOLVE_EXTS = [
   '', '.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '.cjs',
-  '.py', '.go', '.rs', '.sh', '.bash', '.rb', '.java',
+  '.cs', '.py', '.go', '.rs', '.sh', '.bash', '.rb', '.java',
   '.c', '.h', '.cpp', '.hpp',
   '/index.ts', '/index.tsx', '/index.js', '/index.jsx', '/index.mjs',
   '/mod.rs', '/__init__.py'
@@ -68,15 +69,16 @@ function toPosix(p) {
 
 function isTestFile(rel) {
   const base = path.basename(rel);
-  if (/^(test|tests|__tests__|spec)\//.test(rel) || /\/(test|tests|__tests__|spec)\//.test(rel)) return true;
+  if (/(^|\/)(?:tests?|__tests__|specs?|[^/]+\.(?:tests?|specs?))\//i.test(rel)) return true;
   if (/\.(test|spec)\.[^.]+$/.test(base) || /_(test|spec)\.[^.]+$/.test(base) || /^test_[^.]+\.[^.]+$/.test(base)) return true;
+  if (/(?:Tests?|Specs?)\.cs$/.test(base)) return true;
   return false;
 }
 
 function classifyRole(rel, lang) {
   if (isTestFile(rel)) return 'test';
   const base = path.basename(rel);
-  if (/^(main|index|cli|server|app)\.[^.]+$/.test(base) || /(^|\/)(cmd|bin)\//.test(rel)) return 'entrypoint';
+  if (/^(?:main|index|cli|server|app|program|startup)\.[^.]+$/i.test(base) || /(^|\/)(cmd|bin)\//.test(rel)) return 'entrypoint';
   if (lang === 'sh' || /^scripts\//.test(rel)) return 'script';
   return 'code';
 }
@@ -84,7 +86,7 @@ function classifyRole(rel, lang) {
 function shouldSkipFile(rel) {
   const base = path.basename(rel);
   if (SKIP_BASENAMES.has(base)) return true;
-  if (/(\.min\.js|\.min\.css|\.map)$/i.test(base)) return true;
+  if (/(\.min\.js|\.min\.css|\.map|\.g\.cs|\.g\.i\.cs|\.generated\.cs|\.designer\.cs)$/i.test(base)) return true;
   const ext = path.extname(base).toLowerCase();
   return !CODE_EXT_LANG.has(ext);
 }
@@ -98,10 +100,17 @@ function walkFiles(dir, repoRoot, out = []) {
     return out;
   }
   const entries = fs.readdirSync(dir, { withFileTypes: true });
+  const hasDotnetManifest = entries.some(e => e.isFile() && /\.(csproj|fsproj|vbproj|sln)$/i.test(e.name));
   for (const ent of entries) {
     if (PRUNE_DIRS.has(ent.name)) continue;
     const full = path.join(dir, ent.name);
     if (ent.isDirectory()) {
+      if (
+        ent.name === 'bin' &&
+        (hasDotnetManifest || fs.existsSync(path.join(full, 'Debug')) || fs.existsSync(path.join(full, 'Release')))
+      ) {
+        continue;
+      }
       walkFiles(full, repoRoot, out);
     } else if (ent.isFile()) {
       const rel = toPosix(path.relative(repoRoot, full));
@@ -258,9 +267,224 @@ function parseFile(rel, content, goModule) {
       const m = line.match(/^\s*#include\s+"([^"]+)"/);
       if (m) rawImports.push(m[1].startsWith('.') ? m[1] : './' + m[1]);
     }
+  } else if (lang === 'cs') {
+    const strippedText = stripCsCommentsAndStrings(content);
+    const csLines = strippedText.split(/\r?\n/);
+    const namespaces = [];
+    const usings = [];
+    const typeNames = [];
+    const exportSeen = new Set();
+    let currentNs = '';
+
+    const CS_SKIP_NAMES = new Set([
+      'if', 'for', 'foreach', 'while', 'switch', 'catch', 'lock', 'using',
+      'return', 'new', 'nameof', 'typeof', 'sizeof', 'default', 'when',
+      'where', 'get', 'set', 'init', 'add', 'remove', 'throw'
+    ]);
+
+    for (let i = 0; i < csLines.length; i++) {
+      const line = csLines[i];
+      const ln = i + 1;
+      let m;
+
+      if ((m = line.match(/^\s*namespace\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;/)) ||
+          (m = line.match(/^\s*namespace\s+([A-Za-z_][A-Za-z0-9_.]*)(?:\s*\{|\s*$)/))) {
+        currentNs = m[1];
+        if (!namespaces.includes(currentNs)) namespaces.push(currentNs);
+        continue;
+      }
+
+      if ((m = line.match(/^\s*(?:(global)\s+)?using\s+(?:(static)\s+)?(?:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*)?([A-Za-z_][A-Za-z0-9_.]*)\s*;/))) {
+        const alias = m[3] || '';
+        if (alias !== 'var') {
+          usings.push({
+            target: m[4],
+            isStatic: Boolean(m[2]),
+            isGlobal: Boolean(m[1]),
+            alias
+          });
+        }
+        continue;
+      }
+
+      if ((m = line.match(/^\s*(?:(?:public|internal|protected|private|static|abstract|sealed|partial|readonly|ref|new|file|unsafe)\s+)*(record\s+class|record\s+struct|class|interface|struct|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)\b/))) {
+        const kind = m[1].replace(/\s+/g, ' ');
+        const name = m[2];
+        const key = `${name}:${ln}`;
+        if (!exportSeen.has(key)) {
+          exportSeen.add(key);
+          exports.push({ name, kind, line: ln });
+        }
+        typeNames.push({ name, namespace: currentNs });
+        continue;
+      }
+
+      if ((m = line.match(/^\s*(?:(?:public|internal|protected|private|new|unsafe|file)\s+)*delegate\s+[A-Za-z_][A-Za-z0-9_<>,.?\[\]\s]*?\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]+>)?\s*\(/))) {
+        const name = m[1];
+        const key = `${name}:${ln}`;
+        if (!exportSeen.has(key)) {
+          exportSeen.add(key);
+          exports.push({ name, kind: 'delegate', line: ln });
+        }
+        typeNames.push({ name, namespace: currentNs });
+        continue;
+      }
+
+      if ((m = line.match(/^\s*(?:(?:public|internal)\s+(?:(?:static|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|readonly)\s+)*)(?:[A-Za-z_][A-Za-z0-9_<>,.?\[\]\s]*?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]+>)?\s*\(/))) {
+        const name = m[1];
+        if (!CS_SKIP_NAMES.has(name)) {
+          const key = `${name}:${ln}`;
+          if (!exportSeen.has(key)) {
+            exportSeen.add(key);
+            exports.push({ name, kind: 'method', line: ln });
+          }
+        }
+      }
+    }
+
+    if (namespaces.length === 0) namespaces.push('');
+    return {
+      lang,
+      loc: lines.length,
+      rawImports,
+      exports,
+      csMeta: { namespaces, usings, typeNames, strippedText }
+    };
   }
 
   return { lang, loc: lines.length, rawImports, exports };
+}
+
+function stripCsCommentsAndStrings(src) {
+  const n = src.length;
+  const out = [];
+  let i = 0;
+
+  while (i < n) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    // Block comment /* ... */
+    if (ch === '/' && next === '*') {
+      out.push(' ', ' ');
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        out.push(src[i] === '\n' ? '\n' : src[i] === '\r' ? '\r' : ' ');
+        i++;
+      }
+      if (i < n) {
+        out.push(' ', ' ');
+        i += 2;
+      }
+      continue;
+    }
+
+    // Line comment // ...
+    if (ch === '/' && next === '/') {
+      while (i < n && src[i] !== '\n') {
+        out.push(src[i] === '\r' ? '\r' : ' ');
+        i++;
+      }
+      continue;
+    }
+
+    // Raw string literals """ ... """ (possibly prefixed with $ or $$)
+    if (ch === '"' && next === '"' && src[i + 2] === '"') {
+      let qLen = 0;
+      while (i + qLen < n && src[i + qLen] === '"') qLen++;
+      for (let k = 0; k < qLen; k++) out.push(' ');
+      i += qLen;
+      while (i < n) {
+        if (src[i] === '"') {
+          let closeLen = 0;
+          while (i + closeLen < n && src[i + closeLen] === '"') closeLen++;
+          for (let k = 0; k < closeLen; k++) out.push(' ');
+          i += closeLen;
+          if (closeLen >= qLen) break;
+        } else {
+          out.push(src[i] === '\n' ? '\n' : src[i] === '\r' ? '\r' : ' ');
+          i++;
+        }
+      }
+      continue;
+    }
+
+    // Verbatim strings @"..." or $@"..." or @$"..."
+    const isVerb1 = ch === '@' && next === '"';
+    const isVerb2 = ch === '$' && next === '@' && src[i + 2] === '"';
+    const isVerb3 = ch === '@' && next === '$' && src[i + 2] === '"';
+    if (isVerb1 || isVerb2 || isVerb3) {
+      const prefixLen = isVerb1 ? 2 : 3;
+      for (let k = 0; k < prefixLen; k++) out.push(' ');
+      i += prefixLen;
+      while (i < n) {
+        if (src[i] === '"') {
+          if (src[i + 1] === '"') {
+            out.push(' ', ' ');
+            i += 2;
+          } else {
+            out.push(' ');
+            i++;
+            break;
+          }
+        } else {
+          out.push(src[i] === '\n' ? '\n' : src[i] === '\r' ? '\r' : ' ');
+          i++;
+        }
+      }
+      continue;
+    }
+
+    // Regular or interpolated single-line string "..." or $"..."
+    if (ch === '"' || (ch === '$' && next === '"')) {
+      if (ch === '$') {
+        out.push(' ', ' ');
+        i += 2;
+      } else {
+        out.push(' ');
+        i++;
+      }
+      while (i < n && src[i] !== '\n') {
+        if (src[i] === '\\' && i + 1 < n && src[i + 1] !== '\n') {
+          out.push(' ', ' ');
+          i += 2;
+        } else if (src[i] === '"') {
+          out.push(' ');
+          i++;
+          break;
+        } else {
+          out.push(src[i] === '\r' ? '\r' : ' ');
+          i++;
+        }
+      }
+      continue;
+    }
+
+    // Char literal '...'
+    if (ch === '\'') {
+      out.push(' ');
+      i++;
+      while (i < n && src[i] !== '\n') {
+        if (src[i] === '\\' && i + 1 < n && src[i + 1] !== '\n') {
+          out.push(' ', ' ');
+          i += 2;
+        } else if (src[i] === '\'') {
+          out.push(' ');
+          i++;
+          break;
+        } else {
+          out.push(src[i] === '\r' ? '\r' : ' ');
+          i++;
+        }
+      }
+      continue;
+    }
+
+    out.push(ch);
+    i++;
+  }
+
+  return out.join('');
 }
 
 function resolveImportTarget(fromFile, spec, lang, fileSet, allFiles) {
@@ -406,20 +630,114 @@ export function buildGraph(repoInput = process.cwd(), targetSubpath = '.') {
   const edges = [];
   const edgeSeen = new Set();
 
+  // Build C# symbol/namespace/global-using index across parsed .cs files
+  const csTypeMap = new Map();
+  const csNamespaces = new Set();
+  const csGlobalUsings = new Set();
+  const csGlobalDirectives = [];
+
+  for (const rel of files) {
+    const parsed = parsedMap.get(rel);
+    if (!parsed || parsed.lang !== 'cs' || !parsed.csMeta) continue;
+    for (const ns of parsed.csMeta.namespaces) {
+      if (!ns) continue;
+      const parts = ns.split('.');
+      let cur = '';
+      for (const p of parts) {
+        cur = cur ? `${cur}.${p}` : p;
+        csNamespaces.add(cur);
+      }
+    }
+    for (const t of parsed.csMeta.typeNames) {
+      if (!t.name || t.name.length < 2) continue;
+      if (!csTypeMap.has(t.name)) csTypeMap.set(t.name, []);
+      csTypeMap.get(t.name).push({ file: rel, namespace: t.namespace });
+    }
+    for (const u of parsed.csMeta.usings) {
+      if (!u.isGlobal) continue;
+      if (u.isStatic || u.alias) csGlobalDirectives.push(u);
+      else csGlobalUsings.add(u.target);
+    }
+  }
+
+  const addInternalEdge = (fromFile, toFile) => {
+    const fromNode = nodes[fromFile];
+    const toNode = nodes[toFile];
+    if (!fromNode || !toNode || fromFile === toFile) return;
+    if (!fromNode.imports.includes(toFile)) fromNode.imports.push(toFile);
+    if (!toNode.importedBy.includes(fromFile)) toNode.importedBy.push(fromFile);
+    const ek = `${fromFile}->${toFile}:import`;
+    if (!edgeSeen.has(ek)) {
+      edgeSeen.add(ek);
+      edges.push({ from: fromFile, to: toFile, type: 'import' });
+    }
+  };
+
   for (const rel of files) {
     const node = nodes[rel];
     const parsed = parsedMap.get(rel);
     if (!node || !parsed) continue;
+
+    if (parsed.lang === 'cs' && parsed.csMeta) {
+      const { namespaces, usings, strippedText } = parsed.csMeta;
+      const visibleNamespaces = new Set(['', ...csGlobalUsings]);
+      for (const ns of namespaces) {
+        if (!ns) continue;
+        const parts = ns.split('.');
+        let cur = '';
+        for (const p of parts) {
+          cur = cur ? `${cur}.${p}` : p;
+          visibleNamespaces.add(cur);
+        }
+      }
+      for (const u of usings) {
+        if (!u.isStatic && !u.alias) visibleNamespaces.add(u.target);
+      }
+
+      const resolvedDirectives = new Set();
+      for (const u of [...usings, ...csGlobalDirectives]) {
+        if (!u.isStatic && !u.alias) continue;
+        const lastSeg = u.target.split('.').pop();
+        if (!lastSeg || lastSeg.length < 2) continue;
+        const cands = csTypeMap.get(lastSeg) || [];
+        for (const c of cands) {
+          const fq = c.namespace ? `${c.namespace}.${lastSeg}` : lastSeg;
+          if (fq === u.target || (!u.target.includes('.') && c.namespace === '')) {
+            resolvedDirectives.add(u.target);
+            if (c.file !== rel) addInternalEdge(rel, c.file);
+          }
+        }
+      }
+
+      const tokens = new Set(strippedText.match(/\b[A-Za-z_][A-Za-z0-9_]*\b/g) || []);
+      for (const tok of tokens) {
+        if (tok.length < 2 || !csTypeMap.has(tok)) continue;
+        for (const cand of csTypeMap.get(tok)) {
+          if (cand.file === rel) continue;
+          if (
+            cand.namespace === '' ||
+            visibleNamespaces.has(cand.namespace) ||
+            strippedText.includes(`${cand.namespace}.${tok}`)
+          ) {
+            addInternalEdge(rel, cand.file);
+          }
+        }
+      }
+
+      for (const u of usings) {
+        if (resolvedDirectives.has(u.target) || csNamespaces.has(u.target)) continue;
+        const rootPkg = u.target.split('.')[0];
+        if (rootPkg && !node.externalDeps.includes(rootPkg)) {
+          node.externalDeps.push(rootPkg);
+        }
+      }
+      continue;
+    }
+
     for (const raw of parsed.rawImports) {
       const resolved = resolveImportTarget(rel, raw, parsed.lang, fileSet, files);
       if (resolved && nodes[resolved]) {
-        if (!node.imports.includes(resolved)) node.imports.push(resolved);
-        if (!nodes[resolved].importedBy.includes(rel)) nodes[resolved].importedBy.push(rel);
-        const ek = `${rel}->${resolved}:import`;
-        if (!edgeSeen.has(ek)) {
-          edgeSeen.add(ek);
-          edges.push({ from: rel, to: resolved, type: 'import' });
-        }
+        addInternalEdge(rel, resolved);
       } else {
         const pkg = raw.startsWith('@') && !raw.startsWith('@gomod/') && !raw.startsWith('@rs')
           ? raw.split('/').slice(0, 2).join('/')
@@ -442,9 +760,10 @@ export function buildGraph(repoInput = process.cwd(), targetSubpath = '.') {
         edges.push({ from: rel, to: imp, type: 'test' });
       }
     }
-    const stem = path.posix.basename(rel)
-      .replace(/\.[^.]+$/, '')
-      .replace(/(?:^test_|_test$|\.test$|\.spec$|_spec$)/, '');
+    const baseName = path.posix.basename(rel);
+    const stem = /\.cs$/i.test(baseName)
+      ? baseName.replace(/\.cs$/i, '').replace(/(?:Tests?|Specs?)$/, '')
+      : baseName.replace(/\.[^.]+$/, '').replace(/(?:^test_|_test$|\.test$|\.spec$|_spec$)/, '');
     if (stem.length > 1 && !genericStems.has(stem)) {
       for (const cf of files) {
         if (nodes[cf].role === 'test') continue;

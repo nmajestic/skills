@@ -53,6 +53,10 @@ git diff "$from_ref"..HEAD -- . \
   ':(exclude,glob)**/uv.lock' \
   ':(exclude,glob)**/go.sum' \
   ':(exclude,glob)**/Gemfile.lock' \
+  ':(exclude,glob)**/packages.lock.json' \
+  ':(exclude,glob)**/*.g.cs' \
+  ':(exclude,glob)**/*.g.i.cs' \
+  ':(exclude,glob)**/*.Designer.cs' \
   ':(exclude,glob)**/*.min.js' \
   ':(exclude,glob)**/*.min.css' \
   ':(exclude,glob)**/*.map' > "$diff_path"
@@ -71,23 +75,25 @@ while IFS= read -r f; do
   file_count=$((file_count + 1))
   base="$(basename "$f")"
   case "$base" in
-    package-lock.json|pnpm-lock.yaml|yarn.lock|Cargo.lock|poetry.lock|uv.lock|go.sum|Gemfile.lock|*.min.js|*.min.css|*.map)
+    package-lock.json|pnpm-lock.yaml|yarn.lock|Cargo.lock|poetry.lock|uv.lock|go.sum|Gemfile.lock|packages.lock.json|*.g.cs|*.g.i.cs|*.Designer.cs|*.min.js|*.min.css|*.map)
       skipped_lockfiles=$((skipped_lockfiles + 1)) ;;
   esac
   case "$f" in
     *.md|*.mdx|*.txt|*.rst|docs/*|*/docs/*)
       has_docs=1 ;;
-    test/*|tests/*|*/test/*|*/tests/*|__tests__/*|*/__tests__/*|spec/*|*/spec/*)
+    test/*|tests/*|*/test/*|*/tests/*|__tests__/*|*/__tests__/*|spec/*|*/spec/*|\
+    *Tests/*|*Test/*|*.Tests/*|*.Test/*|*/Tests/*|*/Test/*|*/*.Tests/*|*/*.Test/*)
       has_tests=1 ;;
     *)
       case "$base" in
         README*|LICENSE*|CHANGELOG*)
           has_docs=1 ;;
-        *.test.*|*.spec.*|*_test.*|test_*.*|*_spec.*)
+        *.test.*|*.spec.*|*_test.*|test_*.*|*_spec.*|*Tests.cs|*Test.cs|*Specs.cs|*Spec.cs)
           has_tests=1 ;;
         package.json|package-lock.json|pnpm-lock.yaml|yarn.lock|\
         Cargo.toml|Cargo.lock|pyproject.toml|requirements*.txt|poetry.lock|uv.lock|\
-        go.mod|go.sum|Gemfile|Gemfile.lock|pom.xml|build.gradle|build.gradle.kts)
+        go.mod|go.sum|Gemfile|Gemfile.lock|pom.xml|build.gradle|build.gradle.kts|\
+        *.csproj|*.sln|Directory.Build.props|Directory.Packages.props|packages.lock.json|nuget.config|NuGet.Config|global.json)
           has_deps=1; has_code=1 ;;
         *)
           has_code=1 ;;

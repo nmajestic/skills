@@ -99,6 +99,10 @@ found_instr="$(find . -maxdepth 2 \( -name AGENTS.md -o -name GEMINI.md -o -name
 [ -f Cargo.toml ] && { command -v cargo >/dev/null 2>&1 && pass "cargo available" || warn "Cargo.toml present without cargo"; }
 [ -f go.mod ] && { command -v go >/dev/null 2>&1 && pass "go available" || warn "go.mod present without go"; }
 [ -f pyproject.toml ] && { command -v pytest >/dev/null 2>&1 || command -v ruff >/dev/null 2>&1 && pass "Python test/lint tools available" || warn "pyproject.toml present; check pytest/ruff"; }
+dotnet_proj="$(find . -maxdepth 2 \( -name .git -o -name node_modules -o -name obj -o -name bin \) -prune -o \( -name '*.sln' -o -name '*.csproj' \) -print 2>/dev/null | head -n1 || true)"
+if [ -n "$dotnet_proj" ]; then
+  command -v dotnet >/dev/null 2>&1 && pass "dotnet available" || warn ".NET project present without dotnet"
+fi
 
 wf_count="$(find .github/workflows -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) 2>/dev/null | wc -l | tr -d ' ')"
 [ "$wf_count" -gt 0 ] && pass "CI workflows: $wf_count file(s)" || warn "no .github/workflows/*.yml found"

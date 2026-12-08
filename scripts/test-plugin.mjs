@@ -38,6 +38,10 @@ function createTempRepo() {
   fs.mkdirSync(path.join(dir, 'tests'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'py'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'dotnet', 'Core'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'dotnet', 'Tests'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'dotnet', 'obj', 'Debug'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'dotnet', 'bin', 'Debug'), { recursive: true });
 
   fs.writeFileSync(path.join(dir, 'src', 'index.ts'), "import { foo } from './a';\nexport function start() { return foo(); }\n");
   fs.writeFileSync(path.join(dir, 'src', 'a.ts'), "import { bar } from './b';\nexport function foo() { return bar(); }\n");
@@ -47,6 +51,14 @@ function createTempRepo() {
   fs.writeFileSync(path.join(dir, 'py', 'mod.py'), 'import os\ndef helper():\n    pass\n');
   fs.writeFileSync(path.join(dir, 'scripts', 'lib.sh'), 'lib_fn() { :; }\n');
   fs.writeFileSync(path.join(dir, 'scripts', 'run.sh'), 'source scripts/lib.sh\nmy_func() { lib_fn; }\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'App.csproj'), '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>\n</Project>\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'Program.cs'), 'using DemoApp.Core;\nnamespace DemoApp;\npublic class Program {\n  public static void Main() { var s = new OrderService(); s.Checkout(); }\n}\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'Core', 'OrderService.cs'), 'using System;\nusing HarmonyLib;\nnamespace DemoApp.Core {\n  public class OrderService {\n    public decimal Checkout() => PriceCalc.ComputeTotal(10m);\n  }\n}\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'Core', 'PriceCalc.cs'), '// OrderService must not become a reverse edge from a comment or "OrderService" string\nnamespace DemoApp.Core {\n  public static class PriceCalc {\n    public static decimal ComputeTotal(decimal x) => x * 1.1m;\n  }\n}\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'Core', 'OrderService.g.cs'), 'namespace DemoApp.Core { public partial class OrderServiceGen {} }\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'obj', 'Debug', 'AutoGen.cs'), 'namespace Auto { public class AutoGen {} }\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'bin', 'Debug', 'Compiled.cs'), 'namespace BinOut { public class Compiled {} }\n');
+  fs.writeFileSync(path.join(dir, 'dotnet', 'Tests', 'OrderServiceTests.cs'), 'using DemoApp.Core;\nnamespace DemoApp.Tests {\n  public class OrderServiceTests {\n    public void TestCheckout() { new OrderService().Checkout(); }\n  }\n}\n');
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Repo rules\n');
 
   run('git', ['add', '.'], dir);
@@ -58,9 +70,18 @@ async function testGraphAndDoctor(repo) {
   const graphCli = path.join(ROOT, 'skills', 'graph', 'scripts', 'code-graph.mjs');
   const buildOut = JSON.parse(run('node', [graphCli, 'build', '--json'], repo));
   assert.equal(buildOut.action, 'build');
-  assert.ok(buildOut.stats.files >= 8);
-  assert.equal(buildOut.stats.testFiles, 1);
+  assert.ok(buildOut.stats.files >= 12);
+  assert.equal(buildOut.stats.testFiles, 2);
   assert.ok(buildOut.stats.cycles >= 1, 'Expected cycle a.ts <-> b.ts');
+
+  const graphJson = JSON.parse(fs.readFileSync(buildOut.graphPath, 'utf8'));
+  for (const expected of ['dotnet/Program.cs', 'dotnet/Core/OrderService.cs', 'dotnet/Core/PriceCalc.cs', 'dotnet/Tests/OrderServiceTests.cs']) {
+    assert.ok(graphJson.nodes[expected], `Expected ${expected} in graph.nodes`);
+  }
+  for (const skipped of ['dotnet/Core/OrderService.g.cs', 'dotnet/obj/Debug/AutoGen.cs', 'dotnet/bin/Debug/Compiled.cs']) {
+    assert.equal(graphJson.nodes[skipped], undefined, `Expected ${skipped} to be excluded from graph`);
+  }
+  assert.ok(!graphJson.nodes['dotnet/Core/PriceCalc.cs'].imports.includes('dotnet/Core/OrderService.cs'), 'Comment/string mentions must not create edges');
 
   const impact = JSON.parse(run('node', [graphCli, 'impact', 'src/b.ts', '--json'], repo));
   assert.ok(impact.directDependents.includes('src/a.ts'));
@@ -68,18 +89,46 @@ async function testGraphAndDoctor(repo) {
   assert.ok(impact.affectedTests.includes('tests/a.test.ts'));
   assert.ok(impact.affectedEntrypoints.includes('src/index.ts'));
 
+  const csImpact = JSON.parse(run('node', [graphCli, 'impact', 'dotnet/Core/PriceCalc.cs', '--json'], repo));
+  assert.ok(csImpact.directDependents.includes('dotnet/Core/OrderService.cs'));
+  assert.ok(csImpact.transitiveFiles.includes('dotnet/Program.cs'));
+  assert.ok(csImpact.affectedEntrypoints.includes('dotnet/Program.cs'));
+  assert.ok(csImpact.affectedTests.includes('dotnet/Tests/OrderServiceTests.cs'));
+
   const pathRes = JSON.parse(run('node', [graphCli, 'path', 'src/index.ts', 'src/b.ts', '--json'], repo));
   assert.equal(pathRes.directed, true);
   assert.deepEqual(pathRes.path, ['src/index.ts', 'src/a.ts', 'src/b.ts']);
 
+  const csPath = JSON.parse(run('node', [graphCli, 'path', 'dotnet/Program.cs', 'dotnet/Core/PriceCalc.cs', '--json'], repo));
+  assert.equal(csPath.directed, true);
+  assert.deepEqual(csPath.path, ['dotnet/Program.cs', 'dotnet/Core/OrderService.cs', 'dotnet/Core/PriceCalc.cs']);
+
   const sym = JSON.parse(run('node', [graphCli, 'symbol', 'foo', '--json'], repo));
   assert.ok(sym.matches.some(m => m.file === 'src/a.ts' && m.name === 'foo'));
+
+  const csMethodSym = JSON.parse(run('node', [graphCli, 'symbol', 'ComputeTotal', '--json'], repo));
+  assert.ok(csMethodSym.matches.some(m => m.file === 'dotnet/Core/PriceCalc.cs' && m.kind === 'method' && m.name === 'ComputeTotal'));
+
+  const csClassSym = JSON.parse(run('node', [graphCli, 'symbol', 'OrderService', '--json'], repo));
+  assert.ok(csClassSym.matches.some(m => m.file === 'dotnet/Core/OrderService.cs' && m.kind === 'class' && m.name === 'OrderService'));
+
+  const csNeighbors = JSON.parse(run('node', [graphCli, 'neighbors', 'dotnet/Core/OrderService.cs', '--json'], repo));
+  assert.ok(csNeighbors.node.imports.includes('dotnet/Core/PriceCalc.cs'));
+  assert.ok(csNeighbors.node.externalDeps.includes('System'));
+  assert.ok(csNeighbors.node.externalDeps.includes('HarmonyLib'));
 
   const hubs = JSON.parse(run('node', [graphCli, 'hubs', '--json'], repo));
   assert.ok(hubs.orphans.includes('src/orphan.ts'));
 
   const mermaid = run('node', [graphCli, 'mermaid'], repo);
   assert.ok(mermaid.startsWith('flowchart LR'));
+
+  const scanOut = run('bash', [path.join(ROOT, 'skills', 'plan', 'scripts', 'repo-scan.sh')], repo);
+  assert.match(scanOut, /dotnet\/App\.csproj/);
+  assert.match(scanOut, /TOOLS (?:OK|MISSING):.*\bdotnet\b/);
+
+  const auditOut = run('bash', [path.join(ROOT, 'skills', 'audit', 'scripts', 'audit-scan.sh')], repo);
+  assert.match(auditOut, /TEST_FILES=2\b/);
 
   const docOut = run('bash', [path.join(ROOT, 'skills', 'doctor', 'scripts', 'doctor-check.sh')], repo);
   assert.match(docOut, /PASS git repo/);
